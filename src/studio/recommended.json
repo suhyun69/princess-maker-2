@@ -277,7 +277,7 @@
     "deathChance": 2,
     "badFrom": 30,
     "badPenalty": 20,
-    "jobScoreMin": 10,
+    "jobScoreMin": 20,
     "evenA": 260,
     "evenB": 245,
     "evenC": 190
