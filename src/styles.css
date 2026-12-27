@@ -1,0 +1,80 @@
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; margin: 0; }
+body {
+  background: #1e1e1e;
+  font: 13px/1.4 Inter, -apple-system, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif;
+}
+
+.flow-node {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  padding: 0 16px;
+  background: #353535;
+  border-radius: 8px;
+  box-shadow: 0 3px 8px #0008;
+  color: #eee;
+  white-space: nowrap;
+}
+.rule-node { justify-content: flex-end; background: #2b3038; }
+.stat-node { justify-content: flex-end; background: #2d3a33; }
+.reputation-node { justify-content: center; background: #4a4426; }
+.action-node { justify-content: flex-end; background: #3a3344; }
+.switch-node { height: 100%; background: #2b3038; border-radius: 8px; box-shadow: 0 3px 8px #0008; color: #eee; }
+.switch-title {
+  position: relative;
+  height: 36px;
+  padding: 0 16px;
+  line-height: 36px;
+  background: #20242b;
+  border-radius: 8px 8px 0 0;
+}
+.switch-output { position: relative; height: 28px; padding: 0 16px; line-height: 28px; text-align: right; }
+.flow-node .react-flow__handle, .switch-node .react-flow__handle { width: 9px; height: 9px; background: #999; border: 1px solid #1e1e1e; }
+.react-flow__node.selected .flow-node, .react-flow__node.selected .switch-node { outline: 2px solid #fff; outline-offset: 2px; }
+
+.column-node { height: 100%; border: 1px solid; border-radius: 10px; overflow: hidden; }
+.column-title {
+  height: 44px;
+  line-height: 44px;
+  text-align: center;
+  font-size: 20px;
+  font-weight: 600;
+  color: #fff;
+  white-space: nowrap;
+  cursor: grab;
+}
+.column-title small { font-size: 14px; font-weight: 400; opacity: 0.7; }
+
+.react-flow__edge { pointer-events: none; }
+.react-flow__edge-path { stroke-width: 1.5; opacity: 0.55; }
+.react-flow__edge.stat-edge .react-flow__edge-path { stroke: #9fb0c8; opacity: 0.25; }
+.grade-edge .react-flow__edge-path { stroke: #e4ebf5; opacity: 0.45; }
+.up-edge .react-flow__edge-path { stroke: #5fb87a; opacity: 0.35; }
+.down-edge .react-flow__edge-path { stroke: #e06464; opacity: 0.4; }
+.direct-edge .react-flow__edge-path { stroke: #b9a3e3; opacity: 0.35; stroke-dasharray: 6 5; }
+.react-flow__edge.react-flow__edge.lit .react-flow__edge-path { stroke-width: 2.5; opacity: 1; }
+.react-flow__edge.react-flow__edge.dim .react-flow__edge-path { opacity: 0.06; }
+.react-flow__node.dim { opacity: 0.3; }
+
+.react-flow__panel.legend { width: max-content; }
+.legend {
+  display: flex;
+  gap: 16px;
+  padding: 6px 12px;
+  background: #262626e6;
+  border-radius: 8px;
+  color: #ccc;
+  font-size: 12px;
+}
+.legend span::before {
+  content: '';
+  display: inline-block;
+  width: 18px;
+  margin-right: 6px;
+  border-top: 2px solid;
+  vertical-align: middle;
+}
+.legend .up::before { border-color: #5fb87a; }
+.legend .down::before { border-color: #e06464; }
+.legend .direct::before { border-color: #b9a3e3; border-top-style: dashed; }

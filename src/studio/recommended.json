@@ -1,0 +1,303 @@
+{
+  "actions": {
+    "농장 근무": {
+      "effects": {
+        "체력": 7,
+        "근력": 8,
+        "기품": -2
+      },
+      "stress": 7.5,
+      "gold": 70,
+      "jobWeight": 1
+    },
+    "벌목 근무": {
+      "effects": {
+        "근력": 13.5,
+        "기품": -3
+      },
+      "stress": 9,
+      "gold": 90,
+      "jobWeight": 1
+    },
+    "탁아소 근무": {
+      "effects": {
+        "감수성": 9,
+        "매력": -2
+      },
+      "stress": 7.5,
+      "gold": 60,
+      "jobWeight": 1
+    },
+    "교회 근무": {
+      "effects": {
+        "도덕성": 9,
+        "신앙심": 9,
+        "업보": -6
+      },
+      "stress": 3.5,
+      "gold": 25,
+      "jobWeight": 1
+    },
+    "여관 근무": {
+      "effects": {
+        "청소세탁": 3,
+        "전투기술": -1
+      },
+      "stress": 6.5,
+      "gold": 70,
+      "jobWeight": 1
+    },
+    "식당 근무": {
+      "effects": {
+        "요리": 3,
+        "전투기술": -1
+      },
+      "stress": 6.5,
+      "gold": 70,
+      "jobWeight": 1
+    },
+    "미용실 근무": {
+      "effects": {
+        "감수성": 9,
+        "근력": -2
+      },
+      "stress": 7.5,
+      "gold": 80,
+      "jobWeight": 1
+    },
+    "건축 근무": {
+      "effects": {
+        "체력": 9,
+        "매력": -3
+      },
+      "stress": 9,
+      "gold": 90,
+      "jobWeight": 1
+    },
+    "사냥 근무": {
+      "effects": {
+        "체력": 8,
+        "전투기술": 1,
+        "업보": 3,
+        "매력": -2
+      },
+      "stress": 8.5,
+      "gold": 80,
+      "jobWeight": 1
+    },
+    "묘지 근무": {
+      "effects": {
+        "감수성": 8,
+        "항마력": 2,
+        "매력": -2
+      },
+      "stress": 8.5,
+      "gold": 80,
+      "jobWeight": 1.4
+    },
+    "가정교사 근무": {
+      "effects": {
+        "도덕성": 13.5,
+        "매력": -2
+      },
+      "stress": 9,
+      "gold": 90,
+      "jobWeight": 2
+    },
+    "주점 근무": {
+      "effects": {
+        "요리": 1,
+        "화술": 2.5,
+        "지능": -3
+      },
+      "stress": 9,
+      "gold": 90,
+      "jobWeight": 1
+    },
+    "어둠의 주점 근무": {
+      "effects": {
+        "업보": 4,
+        "도덕성": -4
+      },
+      "stress": 12,
+      "gold": 125,
+      "jobWeight": 1
+    },
+    "밤의 전당 근무": {
+      "effects": {
+        "업보": 5,
+        "도덕성": -5
+      },
+      "stress": 14,
+      "gold": 150,
+      "jobWeight": 1
+    },
+    "집안일": {
+      "effects": {
+        "요리": 1,
+        "청소세탁": 1,
+        "성품": 2.5,
+        "감수성": -1
+      },
+      "stress": 3.5,
+      "gold": 0
+    },
+    "검술 교육": {
+      "effects": {
+        "전투기술": 2.5,
+        "공격력": 5
+      },
+      "stress": 7.5,
+      "gold": -85
+    },
+    "격투술 교육": {
+      "effects": {
+        "전투기술": 2.5,
+        "방어력": 5
+      },
+      "stress": 7.5,
+      "gold": -85
+    },
+    "전략 교육": {
+      "effects": {
+        "지능": 11.5,
+        "전투기술": 1.5,
+        "감수성": -2
+      },
+      "stress": 0,
+      "gold": -105
+    },
+    "마법 교육": {
+      "effects": {
+        "마법기술": 4.5,
+        "마력": 5
+      },
+      "stress": 7.5,
+      "gold": -115
+    },
+    "신학 교육": {
+      "effects": {
+        "지능": 7,
+        "신앙심": 9,
+        "항마력": 4.5
+      },
+      "stress": 4.5,
+      "gold": -85
+    },
+    "자연과학 교육": {
+      "effects": {
+        "지능": 17,
+        "신앙심": -3,
+        "항마력": -1
+      },
+      "stress": 0,
+      "gold": -105
+    },
+    "시문학 교육": {
+      "effects": {
+        "지능": 9,
+        "감수성": 11.5,
+        "예술": 2
+      },
+      "stress": 6.5,
+      "gold": -85
+    },
+    "예법 교육": {
+      "effects": {
+        "기품": 19,
+        "예의범절": 5.5
+      },
+      "stress": 7.5,
+      "gold": -105
+    },
+    "미술 교육": {
+      "effects": {
+        "예술": 6.5,
+        "감수성": 11.5
+      },
+      "stress": 6.5,
+      "gold": -115
+    },
+    "무용 교육": {
+      "effects": {
+        "예술": 4.5,
+        "체력": 5.5,
+        "매력": 17
+      },
+      "stress": 7.5,
+      "gold": -115
+    },
+    "휴식·바캉스": {
+      "effects": {},
+      "stress": -35,
+      "gold": -20
+    }
+  },
+  "start": {
+    "체력": 35,
+    "근력": 30,
+    "지능": 30,
+    "기품": 30,
+    "매력": 30,
+    "도덕성": 40,
+    "신앙심": 30,
+    "감수성": 30,
+    "업보": 0,
+    "스트레스": 0,
+    "전투기술": 10,
+    "공격력": 10,
+    "방어력": 10,
+    "마법기술": 10,
+    "마력": 10,
+    "항마력": 10,
+    "예의범절": 10,
+    "예술": 10,
+    "화술": 10,
+    "요리": 10,
+    "청소세탁": 10,
+    "성품": 10
+  },
+  "startSpread": 10,
+  "rules": {
+    "actionsPerMonth": 3,
+    "startGold": 500,
+    "growth": 1,
+    "slowdown": 1.2,
+    "basicMax": 999,
+    "skillMax": 100,
+    "reputationRate": 1.4,
+    "reputationCap": 420,
+    "talentSpread": 55,
+    "stressFrom": 22,
+    "stressPenalty": 0.8,
+    "minSuccess": 10,
+    "sickFrom": 1,
+    "sickPenalty": 20,
+    "deathFrom": 13,
+    "deathChance": 2,
+    "badFrom": 30,
+    "badPenalty": 20,
+    "jobScoreMin": 10,
+    "evenA": 260,
+    "evenB": 245,
+    "evenC": 190
+  },
+  "players": {
+    "shares": {
+      "random": 1,
+      "balance": 1,
+      "fighter": 1,
+      "magic": 1,
+      "social": 1,
+      "house": 1,
+      "art": 1,
+      "job": 1,
+      "karma": 1
+    },
+    "focus": 10,
+    "variety": 0.8,
+    "restAt": 50,
+    "restSpread": 20,
+    "slip": 20
+  }
+}

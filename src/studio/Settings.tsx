@@ -1,0 +1,211 @@
+import { useEffect, useState } from 'react';
+import { allStats, defaultConfig, playerTypes, REST, type Config, type PlayerConfig, type Rules } from './config';
+import type { Result } from './simulate';
+
+type Update = (change: (draft: Config) => void) => void;
+
+export function NumberField({ label, hideLabel, unit, value, base, onChange, min, max, step = 1 }: {
+  label: string; hideLabel?: boolean; unit?: string; value: number; base?: number; onChange: (n: number) => void;
+  min?: number; max?: number; step?: number;
+}) {
+  // '-'처럼 아직 숫자가 아닌 입력 도중의 글자를 지우지 않도록 글자를 따로 들고 있는다.
+  const [text, setText] = useState(String(value));
+  useEffect(() => { setText((t) => (Number(t) === value && t !== '' ? t : String(value))); }, [value]);
+  const clamp = (n: number) => Math.min(max ?? Infinity, Math.max(min ?? -Infinity, n));
+  return (
+    <label className={`field ${base !== undefined && base !== value ? 'changed' : ''}`} title={base !== undefined && base !== value ? `기본값 ${base}` : undefined}>
+      {!hideLabel && <span>{label}</span>}
+      <input
+        aria-label={hideLabel ? label : undefined}
+        type="number" value={text} min={min} max={max} step={step}
+        onChange={(e) => {
+          setText(e.target.value);
+          if (e.target.value !== '' && Number.isFinite(e.target.valueAsNumber)) onChange(clamp(e.target.valueAsNumber));
+        }}
+        onBlur={() => setText(String(value))}
+      />
+      {unit && <em>{unit}</em>}
+    </label>
+  );
+}
+
+const percent = (n: number) => `${(n * 100).toFixed(1)}%`;
+
+function ActionCard({ name, config, update, result }: { name: string; config: Config; update: Update; result: Result | null }) {
+  const action = config.actions[name];
+  const base = defaultConfig.actions[name];
+  const used = result?.actions[name];
+  const total = result ? Object.values(result.actions).reduce((sum, a) => sum + a.tries, 0) : 0;
+  const set = (change: (a: Config['actions'][string]) => void) => update((d) => change(d.actions[name]));
+  return (
+    <div className="action-card">
+      <div className="action-head">
+        <b>{name}</b>
+        {used && <small>선택 {percent(used.tries / (total || 1))}{name !== REST && used.tries > 0 && ` · 성공 ${percent(used.wins / used.tries)}`}</small>}
+      </div>
+      <div className="fields">
+        {Object.entries(action.effects).map(([stat, n]) => (
+          <div className="effect" key={stat}>
+            <NumberField label={stat} value={n} base={base.effects[stat] ?? 0} onChange={(x) => set((a) => { a.effects[stat] = x; })} />
+            <button type="button" aria-label={`${name}의 ${stat} 효과 빼기`} onClick={() => set((a) => { delete a.effects[stat]; })}>×</button>
+          </div>
+        ))}
+        <NumberField label="스트레스" value={action.stress} base={base.stress} onChange={(x) => set((a) => { a.stress = x; })} />
+        <NumberField label="돈" unit="G" step={10} value={action.gold} base={base.gold} onChange={(x) => set((a) => { a.gold = x; })} />
+        {action.jobWeight !== undefined && (
+          <NumberField label="이력 가중치" min={0} step={0.1} value={action.jobWeight} base={base.jobWeight} onChange={(x) => set((a) => { a.jobWeight = x; })} />
+        )}
+        <select
+          value="" aria-label={`${name}에 효과 추가`}
+          onChange={(e) => set((a) => { a.effects[e.target.value] = 1; })}
+        >
+          <option value="">+ 효과</option>
+          {allStats.filter((s) => s !== '스트레스' && !(s in action.effects)).map((s) => <option key={s}>{s}</option>)}
+        </select>
+      </div>
+    </div>
+  );
+}
+
+type RuleField = [key: keyof Rules, label: string, unit: string, min: number, max?: number, step?: number];
+const ruleGroups: { title: string; note: string; fields: RuleField[] }[] = [
+  {
+    title: '스트레스', note: '스트레스가 기준을 넘으면, 넘은 만큼 행동 성공률이 떨어집니다. 실패하면 능력치와 급여를 얻지 못합니다.',
+    fields: [
+      ['stressFrom', '감점 시작 스트레스', '', 0], ['stressPenalty', '1마다 떨어지는 성공률', '%p', 0, 100, 0.1],
+      ['minSuccess', '최소 성공률', '%', 0, 100],
+    ],
+  },
+  {
+    title: '질병·사망', note: '질병지수 = 스트레스 − 체력. 사망은 달이 바뀔 때 판정합니다.',
+    fields: [
+      ['sickFrom', '질병이 되는 질병지수', '', 1], ['sickPenalty', '질병일 때 성공률 감소', '%p', 0, 100],
+      ['deathFrom', '사망 위험 질병지수', '', 1], ['deathChance', '한 달 사망 확률', '%', 0, 100],
+    ],
+  },
+  {
+    title: '불량', note: '비행지수 = 스트레스 − (도덕성과 신앙심 중 큰 값). 근무에만 영향을 줍니다.',
+    fields: [['badFrom', '불량이 되는 비행지수', '', 1], ['badPenalty', '불량일 때 근무 성공률 감소', '%p', 0, 100]],
+  },
+  {
+    title: '성장', note: '평가는 해당 기술 3개의 합에 배율을 곱한 값입니다. 덜 오르는 정도가 0이면 늘 같은 양이 오르고, 1이면 기술이 50일 때 절반만 오릅니다. 평가 상한을 420으로 두면 S등급(421)은 이벤트나 아이템 보너스가 있어야 합니다.',
+    fields: [
+      ['growth', '능력치 증가 배율', '배', 0, 100, 0.1], ['slowdown', '기술이 높을수록 덜 오르는 정도', '', 0, 5, 0.1], ['reputationRate', '평가 배율', '배', 0, 100, 0.01],
+      ['reputationCap', '행동만으로 얻는 평가 상한', '', 1], ['evenA', '만능 계열이 A등급이 되는 평가', '', 0],
+      ['evenB', '만능 계열이 B등급이 되는 평가', '', 0],
+      ['evenC', '만능 계열이 C등급이 되는 평가', '', 0],
+      ['talentSpread', '타고난 기술 성장 차이(±)', '%', 0, 100, 5],
+      ['basicMax', '기본 능력치 상한', '', 1], ['skillMax', '기술 상한', '', 1],
+    ],
+  },
+  {
+    title: '진행', note: '전체 기간은 수확제를 뺀 88개월입니다. 한 달에 세 번이면 모두 264번 행동합니다.',
+    fields: [
+      ['actionsPerMonth', '한 달 행동 수', '회', 1, 5], ['startGold', '시작 소지금', 'G', 0, undefined, 50],
+      ['jobScoreMin', '취업에 필요한 근무 이력 점수', '점', 0],
+    ],
+  },
+];
+
+const habits: [key: Exclude<keyof PlayerConfig, 'shares'>, label: string, min: number, step: number, hint: string][] = [
+  ['focus', '집중도', 0, 1, '목표에 맞는 행동을 다른 행동보다 몇 배 더 고르는지'],
+  ['variety', '취향 차이', 0, 0.1, '같은 유형 안에서 사람마다 다르게 고르는 정도. 0이면 모두 같다'],
+  ['restAt', '쉬기 시작하는 스트레스', 0, 5, '이 값부터 다음 행동으로 휴식을 고른다'],
+  ['restSpread', '쉬는 기준의 개인차(±)', 0, 5, ''],
+  ['slip', '노리는 플레이어의 실수(%)', 0, 5, '특정 엔딩을 노릴 때 목표와 상관없는 행동을 하는 비율. 엔딩 난이도에만 쓴다'],
+];
+
+const tabs = ['행동', '규칙', '시작값', '플레이어'] as const;
+
+export default function Settings({ config, update, result }: { config: Config; update: Update; result: Result | null }) {
+  const [tab, setTab] = useState<(typeof tabs)[number]>('행동');
+  const names = Object.keys(config.actions);
+  const sections: [string, string[]][] = [
+    ['근무', names.filter((n) => n.endsWith('근무') || n === '집안일')],
+    ['교육', names.filter((n) => n.endsWith('교육'))],
+    ['휴식', [REST]],
+  ];
+  const shareTotal = Object.values(config.players.shares).reduce((a, b) => a + b, 0);
+  return (
+    <>
+      <div className="tabs">
+        {tabs.map((t) => <button type="button" key={t} aria-pressed={t === tab} onClick={() => setTab(t)}>{t}</button>)}
+      </div>
+      <div className="settings-body">
+        {tab === '행동' && sections.map(([title, list]) => (
+          <section key={title}>
+            <h3>{title}</h3>
+            {list.map((n) => <ActionCard key={n} name={n} config={config} update={update} result={result} />)}
+          </section>
+        ))}
+        {tab === '규칙' && ruleGroups.map((g) => (
+          <section key={g.title}>
+            <h3>{g.title}</h3>
+            <p className="note">{g.note}</p>
+            <div className="rows">
+              {g.fields.map(([key, label, unit, min, max, step]) => (
+                <NumberField
+                  key={key} label={label} unit={unit} min={min} max={max} step={step}
+                  value={config.rules[key]} base={defaultConfig.rules[key]}
+                  onChange={(n) => update((d) => { d.rules[key] = key === 'actionsPerMonth' ? Math.round(n) : n; })}
+                />
+              ))}
+            </div>
+          </section>
+        ))}
+        {tab === '시작값' && (
+          <section>
+            <h3>10세 능력치</h3>
+            <p className="note">혈액형(A·B·O·AB)은 플레이마다 고르게 나뉘고, 문서에 적힌 월별 효과를 그대로 적용합니다.</p>
+            <div className="rows two">
+              {allStats.map((s) => (
+                <NumberField
+                  key={s} label={s} min={0} value={config.start[s]} base={defaultConfig.start[s]}
+                  onChange={(n) => update((d) => { d.start[s] = n; })}
+                />
+              ))}
+              <NumberField
+                label="개인차(±)" min={0} value={config.startSpread} base={defaultConfig.startSpread}
+                onChange={(n) => update((d) => { d.startSpread = n; })}
+              />
+            </div>
+          </section>
+        )}
+        {tab === '플레이어' && (
+          <>
+            <section>
+              <h3>유형 비중</h3>
+              <p className="note">어떤 플레이어가 얼마나 많은지에 따라 엔딩 비율이 달라집니다. 모두 0이면 고르게 나눕니다.</p>
+              <div className="rows">
+                {playerTypes.map((t) => (
+                  <div className="share" key={t.key}>
+                    <NumberField
+                      label={t.name} min={0} step={0.5} unit={shareTotal ? percent(config.players.shares[t.key] / shareTotal) : percent(1 / playerTypes.length)}
+                      value={config.players.shares[t.key]} base={defaultConfig.players.shares[t.key]}
+                      onChange={(n) => update((d) => { d.players.shares[t.key] = n; })}
+                    />
+                    <small>{t.hint}</small>
+                  </div>
+                ))}
+              </div>
+            </section>
+            <section>
+              <h3>고르는 습관</h3>
+              <div className="rows">
+                {habits.map(([key, label, min, step, hint]) => (
+                  <div className="share" key={key}>
+                    <NumberField
+                      label={label} min={min} step={step} value={config.players[key]} base={defaultConfig.players[key]}
+                      onChange={(n) => update((d) => { d.players[key] = n; })}
+                    />
+                    {hint && <small>{hint}</small>}
+                  </div>
+                ))}
+              </div>
+            </section>
+          </>
+        )}
+      </div>
+    </>
+  );
+}
