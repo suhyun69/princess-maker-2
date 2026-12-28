@@ -95,6 +95,10 @@ export type WorldConfig = {
   devil: number;
   grant: number;
   prize: number;
+  /** 왕국 예술제의 상금 */
+  artPrize: number;
+  /** 무술대회에서 한 번 이길 때마다 받는 상금의 최대 */
+  fightPrize: number;
   grace: number;
   fightLine: number;
   cookLine: number;
@@ -208,8 +212,8 @@ export const defaultConfig: Config = {
     discount: 5, grant: 500, grace: 15,
     // 이길 확률이 절반이 되는 전투력. 위키에는 지역의 순서만 있다.
     east: 80, south: 140, north: 210, west: 280, bounty: 40, god: 380, hunt: 60, devil: 25,
-    // 수확제 우승 기준은 가정값이다. 평가 보상은 분석 문서 5.2의 +20, +40, +40, +30이다.
-    fightLine: 260, cookLine: 90, danceLine: 160, artLine: 90, prize: 1000,
+    // 요리는 NPC 100~120점, 예술제는 미술 강사의 최고점이 자료의 값이다. 무술과 댄스의 기준은 가정이다.
+    fightLine: 260, cookLine: 110, danceLine: 200, artLine: 95, prize: 3000, artPrize: 4000, fightPrize: 300,
     fightRep: 20, cookRep: 40, danceRep: 40, artRep: 30,
   },
 };

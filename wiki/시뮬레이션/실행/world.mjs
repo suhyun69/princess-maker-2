@@ -110,7 +110,7 @@ export function createWorld({ at, REP, fieldOf, max, basicMax, rate, cap, set })
     Object.assign(p, {
       items: {}, worn: {}, month: 1, age: 10, bounty: 0, valkyrie: 0, valkyrieAt: -99, peddler: 0, offer: false,
       chests: CHESTS.map(() => false), dragon: false, spirit: 0, egg: 0, raids: 0, trips: 0, summer: false, winter: false,
-      wins: CONTESTS.map(() => 0), stamp: 0, last: {},
+      wins: CONTESTS.map(() => 0), works: 0, work: 0, stamp: 0, last: {},
     });
   };
   /** 아이템·이벤트로 얻은 평가. 정해진 상한까지만 센다. */
@@ -338,30 +338,53 @@ export function createWorld({ at, REP, fieldOf, max, basicMax, rate, cap, set })
   };
 
   // ── 수확제 ──
-  /** 점수 × 난수(0.7~1.3) + 가산점이 기준을 넘을 확률 */
-  const contestChance = (score, bonus, line) => (score <= 0 ? 0 : clamp((1.3 - (line - bonus) / score) / 0.6, 0, 1));
+  /** a × 난수 + b × 난수가 기준을 넘을 확률. 난수는 각각 0.7~1.3이다. */
+  const contestChance = (line, a, b = 0) => {
+    const [A, B] = a > b ? [0.6 * a, 0.6 * b] : [0.6 * b, 0.6 * a];
+    const t = line - 0.7 * (a + b);
+    if (t < 0) return 1;
+    if (B < 1e-9) return A < 1e-9 ? 0 : clamp(1 - t / A, 0, 1);
+    const sq = (n) => (n > 0 ? n * n : 0);
+    return clamp(1 - (sq(t) - sq(t - A) - sq(t - B) + sq(t - A - B)) / (2 * A * B), 0, 1);
+  };
+  /** 무술대회의 상대 네 명. 뒤로 갈수록 강하고 결승의 상대가 기준이다. */
+  const roundsOf = (p) => [120, 80, 40, 0].map((n) => winChance(p, set.fightLine - n));
+  /** 미술 교육 4번마다 100G를 내고 그때의 예술로 작품을 남긴다. 가장 잘된 작품을 해마다 낼 수 있다. */
+  const paint = (p, lessons) => {
+    if (Math.floor(lessons / 4) <= p.works || p.gold < 100) return;
+    p.works = Math.floor(lessons / 4);
+    p.gold -= 100;
+    p.work = Math.max(p.work, Math.min(100, p.v[ART]));
+  };
   const minister = (p) => p.ties[3];
-  const contestOf = (p, i, paintings) => {
+  const contestOf = (p, i) => {
     const { v } = p;
-    if (i === 0) return { chance: contestChance(power(p), 0, set.fightLine), list: [[better(p), set.fightRep], [at.기품, set.grace]], gold: 3000, item: '은사의 검' };
-    if (i === 1) return { chance: contestChance((v[COOK] * v[SENSE]) / 100, 0, set.cookLine), list: [[HOUSE, set.cookRep], [at.기품, set.grace], [SENSE, 100]], gold: set.prize };
+    if (i === 0) return { chance: roundsOf(p).reduce((a, b) => a * b, 1), list: [[better(p), set.fightRep], [at.기품, set.grace]], gold: set.prize, item: '은사의 검' };
+    if (i === 1) return { chance: contestChance(set.cookLine, (v[COOK] * v[SENSE]) / 100), list: [[HOUSE, set.cookRep], [at.기품, set.grace], [SENSE, 100]], gold: set.prize };
     if (i === 2) return {
-      chance: Object.keys(p.items).some((n) => items[n].kind === '의상') ? contestChance((v[ART] * v[CHARM]) / 100, minister(p), set.danceLine) : 0,
+      chance: Object.keys(p.items).some((n) => items[n].kind === '의상') ? contestChance(set.danceLine - minister(p), v[CHARM], v[ART]) : 0,
       list: [[SOCIAL, set.danceRep], [at.기품, set.grace + 25]], gold: set.prize, item: '귀부인의 반지',
     };
-    return { chance: paintings >= 4 ? contestChance((v[ART] * v[SENSE]) / 100, 0, set.artLine) : 0, list: [[SOCIAL, set.artRep], [at.기품, set.grace], [ART, 50]], gold: set.prize, item: '명장의 붓' };
+    return { chance: p.works ? clamp((p.work - set.artLine + 20) / 20, 0, 1) : 0, list: [[SOCIAL, set.artRep], [at.기품, set.grace], [ART, 50]], gold: set.artPrize, item: '명장의 붓' };
   };
-  const harvest = (p, value, paintings) => {
+  const harvest = (p, value) => {
     // 드레스가 없어 댄스대회에 못 나가면 목면 드레스를 마련한다.
     if (!Object.keys(p.items).some((n) => items[n].kind === '의상') && p.gold >= 500 + set.reserve
       && value(deltas(p, [[SOCIAL, set.danceRep], [at.기품, set.grace + 25]])) > 1) { p.gold -= 500 * discount(p); gain(p, '목면 드레스'); }
     let [pick, most, index] = [null, 1e-9, -1];
     CONTESTS.forEach((_, i) => {
-      const c = contestOf(p, i, paintings);
+      const c = contestOf(p, i);
       const n = worthOf(p, c, value);
       if (n > most) [pick, most, index] = [c, n, i];
     });
-    if (!pick || p.rand() >= pick.chance) return;
+    if (!pick) return;
+    if (index === 0) {
+      // 16강부터 네 번. 이길 때마다 상금을 조금 받는다.
+      for (const chance of roundsOf(p)) {
+        if (p.rand() >= chance) return;
+        p.gold += p.rand() * set.fightPrize;
+      }
+    } else if (p.rand() >= pick.chance) return;
     p.wins[index]++;
     p.gold += pick.gold;
     if (index === 1) { change(p, pick.list.slice(0, 2)); p.egg = p.month + 1; }
@@ -408,8 +431,9 @@ export function createWorld({ at, REP, fieldOf, max, basicMax, rate, cap, set })
     shopping(p, value);
   };
   /** 달이 끝날 때 */
-  const end = (p, value, paintings) => {
-    if (on && p.month % 11 === HARVEST) harvest(p, value, paintings);
+  const end = (p, value, lessons) => {
+    if (on) paint(p, lessons);
+    if (on && p.month % 11 === HARVEST) harvest(p, value);
     // 엔딩은 마지막 달에 입고 있는 것으로 판정한다.
     if (on && p.month === set.months) dress(p, value);
   };

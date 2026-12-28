@@ -26,7 +26,7 @@ export type World = {
   refresh(p: WorldPlay): void;
   deltas(p: WorldPlay, list: Delta[]): Delta[];
   begin(p: WorldPlay, month: number, value: Value, drills: number): void;
-  end(p: WorldPlay, value: Value, paintings: number): void;
+  end(p: WorldPlay, value: Value, lessons: number): void;
   rest(p: WorldPlay): void;
   bestTrip(p: WorldPlay, value: Value): [Trip | null, number];
   anyTrip(p: WorldPlay, value: Value): Trip | null;

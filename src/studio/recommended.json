@@ -268,9 +268,9 @@
     "reputationRate": 1.4,
     "reputationCap": 420,
     "evenS": 224,
-    "evenA": 217,
-    "evenB": 185,
-    "evenC": 154,
+    "evenA": 219,
+    "evenB": 187,
+    "evenC": 157,
     "talentSpread": 50,
     "stressFrom": 21,
     "stressPenalty": 0.9,
@@ -308,12 +308,12 @@
         "manners": 10,
         "per": 5,
         "once": 15,
-        "total": 30
+        "total": 40
       },
       "근위기사": {
         "manners": 30,
         "per": 8,
-        "once": 25,
+        "once": 30,
         "total": 50
       },
       "장군": {
@@ -335,7 +335,7 @@
         "total": 120
       },
       "귀비": {
-        "manners": 85,
+        "manners": 80,
         "per": 10,
         "once": 10,
         "total": 120
@@ -365,7 +365,7 @@
   },
   "world": {
     "use": 1,
-    "bonusCap": 67,
+    "bonusCap": 62,
     "stack": 1,
     "reserve": 200,
     "rich": 3000,
@@ -384,13 +384,15 @@
     "hunt": 60,
     "devil": 25,
     "fightLine": 260,
-    "cookLine": 250,
-    "danceLine": 80,
-    "artLine": 70,
-    "prize": 1000,
+    "cookLine": 110,
+    "danceLine": 150,
+    "artLine": 95,
+    "prize": 3000,
     "fightRep": 20,
     "cookRep": 40,
     "danceRep": 40,
-    "artRep": 30
+    "artRep": 30,
+    "artPrize": 4000,
+    "fightPrize": 300
   }
 }

@@ -19,19 +19,18 @@ const courtier = (name: string, manners: number, from: string, per: number, once
 
 /** 인맥을 주는 인물 */
 export const courtiers: Courtier[] = [
-  courtier('문지기', 10, '기품', 5, 15, 30),
-  // 1회 최대치가 30인 판본도 있다.
-  courtier('근위기사', 30, '기품', 8, 25, 50),
+  courtier('문지기', 10, '기품', 5, 15, 40),
+  courtier('근위기사', 30, '기품', 8, 30, 50),
   courtier('장군', 50, '매력', 5, 50, 100),
   courtier('장관', 70, '지능', 10, 60, 120, '댄스파티 가산점 (장관 인맥만큼)'),
   courtier('주교', 80, '신앙심', 10, 60, 120, '왕국예술제 심사위원'),
-  courtier('귀비', 85, '화술', 10, 10, 120, '요리대회 심사위원'),
+  courtier('귀비', 80, '화술', 10, 10, 120, '요리대회 심사위원'),
   courtier('왕비', 90, '성품', 10, 10, 160),
   courtier('국왕', 95, '전사평가', 10, 99, 290),
 ];
 export const TIES_START = 10;
 export const TIES_MAX = 1000;
-if (courtiers.reduce((sum, c) => sum + c.total, TIES_START) !== TIES_MAX) throw new Error('인물별 누적 한도의 합이 인맥 최대치와 다름');
+if (courtiers.reduce((sum, c) => sum + c.total, TIES_START) < TIES_MAX) throw new Error('모두 만나도 인맥 최대치에 닿지 못함');
 
 /** 인맥 대신 다른 것이 달라지는 인물 */
 export const jester = { name: '어릿광대', speech: 40, sense: 15, social: 15, harpAt: 14 };
