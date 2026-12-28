@@ -18,7 +18,7 @@ export type AppNode = SwitchNodeType | ColumnNodeType | ActionNodeType | EndingN
 const ACTION_W = 170;
 const STAT_W = 120;
 const GATE_W = 330;
-const COURT_W = 390;
+const COURT_W = 230;
 const CONDITION_W = 520;
 const ENDING_W = 190;
 const COLUMN_GAP = 190;
@@ -92,8 +92,10 @@ const frame = (
   data: { title, count, color },
 });
 
+/** 일정 칸을 쓰지 않는 행동이라 actions.ts에는 없다. */
+const CASTLE_TALK = '왕궁 대화';
 export const actionNodes: ActionNodeType[] = column(
-  'action', actions.map((a) => ({ id: actionId(a.name), name: a.name })), ACTION_W,
+  'action', [...actions.map((a) => a.name), CASTLE_TALK].map((name) => ({ id: actionId(name), name })), ACTION_W,
 );
 export const statNodes: StatNodeType[] = column(
   'stat', stats.map((s) => ({ id: statId(s), name: s })), STAT_W,
@@ -102,27 +104,36 @@ export const reputationNodes: StatNodeType[] = column(
   'reputation', reputations.map((r) => ({ id: statId(r), name: r })), ACTION_W,
 );
 
-/** 왕궁 대화. 능력치로 만날 수 있는 사람이 정해지고, 만나면 인맥 등이 달라진다. */
-const TIES = `인맥 (${TIES_START}에서 시작, 최대 ${TIES_MAX.toLocaleString()})`;
+/** 왕궁 대화 → 인물(면회 조건) → 인물별 인맥 → 얻는 것 */
+const TIES = `총 인맥 (${TIES_START}에서 시작, 최대 ${TIES_MAX.toLocaleString()})`;
 const BOND = `왕자와의 관계 (프린세스는 ${PRINCESS_BOND} 이상)`;
-type Court = { name: string; label: string; needs: string[]; gives: string[]; up?: string[]; down?: string[] };
-const court: Court[] = [
+const court = [
+  ...courtiers.map((c) => ({ name: c.name, label: `${c.name} · 예의범절 ≥ ${c.manners}`, needs: ['예의범절'] })),
+  { name: jester.name, label: `${jester.name} · 화술 ≥ ${jester.speech}`, needs: ['화술'] },
+  { name: prince.name, label: `${prince.name} · 매년 ${prince.month}월 31일`, needs: [] },
+];
+/** from: 인맥이 오르는 양을 정하는 능력치. 어릿광대와 청년무관은 총 인맥을 올리지 않고 다른 것을 준다. */
+type Tie = { name: string; label: string; from?: string; gives: string[]; up?: string[]; down?: string[] };
+const ties: Tie[] = [
   ...courtiers.map((c) => ({
-    name: c.name, needs: ['예의범절', c.from], gives: [TIES, ...(c.perk ? [c.perk] : [])],
-    label: `${c.name} · 예의범절 ≥ ${c.manners} · ${c.from} ÷ ${c.per} (1회 ${c.once}, 누적 ${c.total})`,
+    name: c.name, from: c.from, gives: [TIES, ...(c.perk ? [c.perk] : [])],
+    label: `${c.name} 인맥 · ${c.from} ÷ ${c.per} (1회 ${c.once}, 누적 ${c.total})`,
   })),
   {
-    name: jester.name, needs: ['화술'], gives: [HARP], up: ['감수성'], down: ['사교평가'],
-    label: `${jester.name} · 화술 ≥ ${jester.speech} · ${jester.harpAt}번 만나면 하프`,
+    name: jester.name, gives: [HARP], up: ['감수성'], down: ['사교평가'],
+    label: `${jester.name} · 인맥 없음 (감수성 +${jester.sense}, 사교평가 −${jester.social})`,
   },
-  { name: prince.name, needs: [], gives: [BOND], label: `${prince.name} · 매년 1월 31일 · 관계 +${prince.bond}` },
+  { name: prince.name, gives: [BOND], label: `${prince.name} · 인맥 없음 (왕자와의 관계 +${prince.bond})` },
 ];
 const courtId = (name: string) => `court:${name}`;
+const tieId = (name: string) => `tie:${name}`;
 const gainId = (name: string) => `gain:${name}`;
-const gains = [...new Set(court.flatMap((c) => c.gives))];
+const gains = [...new Set(ties.flatMap((t) => t.gives))];
+const gainLabel: Record<string, string> = { [HARP]: `${HARP} (${jester.harpAt}번 만나면)` };
 export const courtNodes: RuleNodeType[] = [
   ...column('rule', court.map((c) => ({ id: courtId(c.name), name: c.label })), COURT_W, 'court'),
-  ...column('rule', gains.map((g) => ({ id: gainId(g), name: g })), GATE_W, 'gain'),
+  ...column('rule', ties.map((t) => ({ id: tieId(t.name), name: t.label })), GATE_W, 'tie'),
+  ...column('rule', gains.map((g) => ({ id: gainId(g), name: gainLabel[g] ?? g })), GATE_W, 'gain'),
 ];
 
 const colorOf = (key: string) => endingGroups.find((g) => g.key === key)!.color;
@@ -187,7 +198,8 @@ export const columnNodes: ColumnNodeType[] = [
   frame('stat', '능력치·기술', '#5a9a72', statNodes.length, STAT_X, STAT_W),
   frame('reputation', '평가', '#b5a03a', reputationNodes.length, REPUTATION_X, ACTION_W),
   // 갈림길은 위쪽에 있어, 평가 아래의 빈 곳에 왕궁 상자를 둔다.
-  frame('court', '왕궁 대화', '#b0793a', court.length, REPUTATION_X, COURT_W, below(reputationNodes.length)),
+  frame('court', '왕궁 인물', '#b0793a', court.length, REPUTATION_X, COURT_W, below(reputationNodes.length)),
+  frame('tie', '인맥', '#b0793a', ties.length, KARMA_X, GATE_W, below(reputationNodes.length)),
   frame('gain', '왕궁에서 얻는 것', '#b0793a', gains.length, ART_X, GATE_W, below(reputationNodes.length)),
   ...gateFrames,
   ...conditionFrames,
@@ -217,16 +229,23 @@ const reputationEdges: Edge[] = reputations.flatMap((reputation) =>
     className: 'up-edge',
   })),
 );
-const courtEdges: Edge[] = court.flatMap((c) => {
-  const id = courtId(c.name);
-  const edge = (source: string, target: string, className: string): Edge => ({ id: `${source}->${target}`, source, target, className });
-  return [
-    ...c.needs.map((s) => edge(checked(statId(s), c.name), id, 'stat-edge')),
-    ...c.gives.map((g) => edge(id, gainId(g), 'up-edge')),
-    ...(c.up ?? []).map((s) => edge(id, checked(statId(s), c.name), 'up-edge')),
-    ...(c.down ?? []).map((s) => edge(id, checked(statId(s), c.name), 'down-edge')),
-  ];
-});
+const courtEdge = (source: string, target: string, className: string): Edge => ({ id: `${source}->${target}`, source, target, className });
+const courtEdges: Edge[] = [
+  ...court.flatMap((c) => [
+    courtEdge(actionId(CASTLE_TALK), courtId(c.name), 'grade-edge'),
+    ...c.needs.map((s) => courtEdge(checked(statId(s), c.name), courtId(c.name), 'stat-edge')),
+  ]),
+  ...ties.flatMap((t) => {
+    const id = tieId(t.name);
+    return [
+      courtEdge(courtId(t.name), id, 'up-edge'),
+      ...(t.from ? [courtEdge(checked(statId(t.from), t.name), id, 'stat-edge')] : []),
+      ...t.gives.map((g) => courtEdge(id, gainId(g), 'up-edge')),
+      ...(t.up ?? []).map((s) => courtEdge(id, checked(statId(s), t.name), 'up-edge')),
+      ...(t.down ?? []).map((s) => courtEdge(id, checked(statId(s), t.name), 'down-edge')),
+    ];
+  }),
+];
 const harpEdge: Edge = {
   id: `${gainId(HARP)}->${ruleId(directRules.harp)}`, source: gainId(HARP), target: ruleId(directRules.harp), className: 'direct-edge',
 };

@@ -43,7 +43,7 @@ export default function App() {
     [],
   );
 
-  // 노드를 선택하면 행동 → 능력치 → 평가·왕궁 대화 → 판정 → 조건 → 엔딩으로 이어지는 경로만 남기고 나머지는 흐리게 한다.
+  // 노드를 선택하면 행동 → 능력치 → 평가·왕궁 인맥 → 판정 → 조건 → 엔딩으로 이어지는 경로만 남기고 나머지는 흐리게 한다.
   const selectedKey = nodes.filter((n) => n.selected).map((n) => n.id).join('\n');
   const { edges, lit } = useMemo(() => {
     if (!selectedKey) return { edges: initialEdges, lit: null };
