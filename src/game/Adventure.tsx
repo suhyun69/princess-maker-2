@@ -1,31 +1,39 @@
 import ChoiceCard from './ChoiceCard';
-import { foeChoices, regionOf, regions, roamChoices, TRIP_TURNS } from './events';
-import { itemOf } from './places';
+import { goalId, goalOf, regionOf, regions, stroll } from './events';
+import Gained from './Gained';
 import Said from './Said';
-import type { Game, Trip } from './state';
+import { BACK, goalsIn, HOME, type Game, type Trip } from './state';
+
+const percent = (n: number) => `${Math.round(n * 100)}%`;
 
 export default function Adventure({ game, trip, onPick }: { game: Game; trip: Trip; onPick: (choice: string) => void }) {
   const region = regionOf(trip.region);
   if (!region) {
-    const weapon = game.worn.무기;
+    const { 무기, 갑옷 } = game.sim.worn;
     return (
       <>
-        <p className="hint">어디로 떠날까요? {weapon ? `무기: ${itemOf(weapon).label}` : '지금은 무기 없이 떠납니다.'}</p>
+        <p className="hint">어디로 떠날까요? 무기: <b>{무기 ?? '없음'}</b>, 갑옷: <b>{갑옷 ?? '없음'}</b></p>
         <div className="choices">{regions.map((r) => <ChoiceCard key={r.id} choice={r} onPick={() => onPick(r.id)} />)}</div>
       </>
     );
   }
-  const foe = region.foes.find((f) => f.id === trip.foe);
-  const left = TRIP_TURNS - trip.turn;
+  if (trip.result) {
+    return (
+      <>
+        <Said who={trip.result.win ? undefined : '실패'} text={trip.result.text ?? null} />
+        <Gained of={trip.result} />
+        <div className="actions"><button type="button" className="primary" onClick={() => onPick(HOME)}>집으로 돌아간다</button></div>
+      </>
+    );
+  }
   return (
     <>
-      <p className="hint">{left ? `남은 날 ${left * 2}일` : foe ? '마지막 날입니다.' : '열흘이 지났습니다. 이제 돌아갈 시간입니다.'}</p>
-      <Said who={foe && `${foe.icon} ${foe.name}`} text={trip.said} />
+      <p className="hint">{region.arrive} 열흘 동안 한 가지를 할 수 있습니다. 숫자는 성공할 확률입니다.</p>
       <div className="choices">
-        {foe
-          ? foeChoices.map((c) => <ChoiceCard key={c.id} choice={c} onPick={() => onPick(c.id)} />)
-          : roamChoices.map((c) => <ChoiceCard key={c.id} choice={!left && c.id !== 'home' ? { ...c, locked: '날이 다 됨' } : c} onPick={() => onPick(c.id)} />)}
+        {goalsIn(game, region.id).map((t) => <ChoiceCard key={goalId(t)} choice={{ ...goalOf(t), id: goalId(t), note: percent(t.chance) }} onPick={() => onPick(goalId(t))} />)}
+        <ChoiceCard choice={stroll} onPick={() => onPick(stroll.id)} />
       </div>
+      <div className="actions"><button type="button" onClick={() => onPick(BACK)}>다른 지역 고르기</button></div>
     </>
   );
 }

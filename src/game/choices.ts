@@ -64,7 +64,6 @@ export const scheduleGroups: { key: string; title: string; about: string; choice
 
 const byId = new Map(scheduleGroups.flatMap((g) => g.choices.map((c) => [c.id, c] as const)));
 const known = new Set(actions.map((a) => a.name));
-// 무사수행은 스튜디오가 아직 다루지 않는다.
 for (const c of byId.values()) if (c.id !== ADVENTURE && !known.has(c.id)) throw new Error(`스튜디오에 없는 일정: ${c.id}`);
 
 export const scheduleChoice = (id: string): Choice => byId.get(id)!;

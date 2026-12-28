@@ -3,7 +3,8 @@ import Adventure from './Adventure';
 import Belongings from './Belongings';
 import ChoiceCard from './ChoiceCard';
 import { diets, menu, type MenuId } from './choices';
-import { contests, regionOf } from './events';
+import EndingScreen from './EndingScreen';
+import { contests, noteText, regionOf } from './events';
 import Festival, { FestivalResult } from './Festival';
 import heroineImage from './heroine.svg';
 import { people, shops } from './places';
@@ -11,7 +12,7 @@ import { Castle, TalkRoom, Town } from './Outing';
 import Progress from './Progress';
 import Schedule from './Schedule';
 import Setup from './Setup';
-import { dateOf, isFestival, isOver, isPlanned, SLOTS, load, newGame, save, step, type Game, type Move } from './state';
+import { DEAD, HOME, dateOf, isFestival, isOver, isPlanned, SLOTS, TOTAL_MONTHS, load, newGame, save, step, type Game, type Move } from './state';
 import Status from './Status';
 import './game.css';
 
@@ -45,7 +46,7 @@ function Play({ game, act, onRestart, saved }: { game: Game; act: (m: Move) => v
     // 화면이 바뀌면 키보드와 화면 낭독기의 위치도 새 제목으로 옮긴다.
     if (first.current) first.current = false;
     else heading.current?.focus();
-  }, [view, at, shown, game.trip?.region, game.trip?.foe]);
+  }, [view, at, shown, game.trip?.region, !!game.trip?.result]);
   useEffect(() => {
     if (view === 'main' || view === 'playing') return;
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') back(); };
@@ -57,31 +58,32 @@ function Play({ game, act, onRestart, saved }: { game: Game; act: (m: Move) => v
   const { trip } = game;
   const festival = isFestival(game);
   const date = dateOf(game, (view === 'playing' && !trip) || over ? game.month - 1 : game.month);
-  const age = over && view !== 'playing' ? 18 : date.age;
+  const age = over && view !== 'playing' && game.month >= TOTAL_MONTHS ? 18 : date.age;
   const diet = diets.find((d) => d.id === game.diet)!;
 
   const inside = at && [...people, ...shops, ...contests].find((x) => x.id === at)?.label;
   let title = inside || (titles[view] ?? `${game.heroine.name}의 방`);
   let body: ReactNode;
   if (view === 'playing') {
-    const next = over ? '8년을 마치다' : '다음 달로';
+    const next = !over ? '다음 달로' : game.ending === DEAD ? '…' : '8년을 마치다';
+    const report = game.report!;
     const done = () => setView('main');
     if (trip?.slot === shown) {
       title = regionOf(trip.region)?.label ?? '무사수행';
       // 집으로 돌아오면 남은 일정을 이어서 보여 준다.
-      body = <Adventure game={game} trip={trip} onPick={(choice) => { act({ type: 'trip', choice }); if (choice === 'home') setShown(shown + 1); }} />;
+      body = <Adventure game={game} trip={trip} onPick={(choice) => { act({ type: 'trip', choice }); if (choice === HOME) setShown(shown + 1); }} />;
     } else if (trip) {
-      body = <Progress key={shown} plan={game.plan as string[]} from={shown} to={trip.slot} message="무사수행을 떠날 차례입니다." next="길을 떠난다" onDone={() => setShown(trip.slot)} />;
+      body = <Progress key={shown} plan={game.plan as string[]} report={report} from={shown} to={trip.slot} message="무사수행을 떠날 차례입니다." next="길을 떠난다" onDone={() => setShown(trip.slot)} />;
     } else if (game.history.at(-1)!.length) {
-      body = <Progress key={shown} plan={game.history.at(-1)!} from={shown} to={SLOTS.length} message="이번 달 일정을 모두 마쳤습니다." next={next} onDone={done} />;
+      body = <Progress key={shown} plan={game.history.at(-1)!} report={report} from={shown} to={SLOTS.length} message="이번 달 일정을 모두 마쳤습니다." next={next} onDone={done} />;
     } else {
       title = '수확제';
-      body = <FestivalResult joined={game.encounters.findLast((e) => e.place === 'festival')!} next={next} onDone={done} />;
+      body = <FestivalResult joined={report.contest!} next={next} onDone={done} />;
     }
   }
   else if (over) {
-    title = '열여덟 번째 생일';
-    body = <p className="hint">8년의 육성을 모두 마쳤습니다. 엔딩은 능력치를 연결한 뒤에 열립니다.</p>;
+    title = game.ending === DEAD ? '너무 이른 이별' : '열여덟 번째 생일';
+    body = <EndingScreen game={game} />;
   } else if (view === 'schedule' && festival) {
     title = inside || '수확제';
     body = <Festival game={game} at={at} onEnter={enter} onJoin={(way) => { act({ type: 'festival', contest: at!, way }); setView('playing'); }} />;
@@ -94,13 +96,16 @@ function Play({ game, act, onRestart, saved }: { game: Game; act: (m: Move) => v
   else if (view === 'health') {
     body = (
       <>
-        <p className="hint">정한 식단은 바꿀 때까지 매달 이어집니다.</p>
+        <p className="hint">정한 식단은 바꿀 때까지 매달 이어집니다. 신체가 자라는 수치가 아직 없어, 지금은 능력치에 영향이 없습니다.</p>
         <div className="choices">{diets.map((d) => <ChoiceCard key={d.id} choice={d} selected={d.id === game.diet} onPick={() => act({ type: 'diet', diet: d.id })} />)}</div>
       </>
     );
   } else {
     body = (
       <>
+        {game.news.map((n) => <p key={n}>{noteText[n]}</p>)}
+        {game.peddler && <p>🐪 행상인이 찾아왔습니다. 이번 달에만 마을에 머뭅니다.</p>}
+        {game.month === TOTAL_MONTHS - 1 && <p>마지막 달입니다. 이달이 끝날 때 입고 있는 것도 엔딩에 영향을 줍니다.</p>}
         <p className="hint">{festival ? '수확제가 열리는 달입니다!' : isPlanned(game) ? '이번 달 일정이 정해졌습니다. 일정에서 한 달을 시작하세요.' : '무엇을 할까요?'}</p>
         <div className="choices">{menu.map((m) => <ChoiceCard key={m.id} choice={festival && m.id === 'schedule' ? { ...m, label: '수확제', icon: '🎪', about: '올해 축제에서 할 일을 정한다' } : m} onPick={() => setView(m.id)} />)}</div>
       </>
@@ -111,7 +116,7 @@ function Play({ game, act, onRestart, saved }: { game: Game; act: (m: Move) => v
       <header className="window topbar">
         <b>{date.year}년째 {date.month}월</b>
         <span>{game.heroine.name} · {age}세</span>
-        <span>소지금 <b>{game.gold.toLocaleString()}G</b></span>
+        <span>소지금 <b>{Math.floor(game.sim.gold).toLocaleString()}G</b></span>
         <span className="diet">식단 {diet.label.replace(' 먹인다', '')}</span>
       </header>
       <figure className="portrait"><img src={heroineImage} alt={game.heroine.name} /></figure>

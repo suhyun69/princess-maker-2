@@ -1,5 +1,6 @@
-// 대화, 성, 마을에서 고를 수 있는 것과 그 대답. 성의 인물은 castle.ts의 표를 따른다. 가격은 임시로 정한 값이고, 대사는 새로 썼다.
+// 대화, 성, 마을에서 고를 수 있는 것과 그 대답. 성의 인물은 castle.ts, 물건은 위키의 표를 따르고, 대사는 새로 썼다.
 
+import { ITEMS, SEASON_PRICE } from '../../wiki/시뮬레이션/실행/world.mjs';
 import { courtiers, jester, prince } from '../castle';
 import type { Choice } from './choices';
 
@@ -24,7 +25,7 @@ export const people: Person[] = [
   person('queen', '왕비', '👑', '정원에서 시간을 보낸다', '고운 인사로구나. 가까이 오렴.', '이 장미는 내가 직접 가꾼 거란다. 서두르면 꽃이 피지 않아.'),
   person('king', '국왕', '🦁', '왕국을 다스린다', '그대가 용사의 딸이로군. 반갑네.', '그대 아버지가 이 나라를 구한 날을 아직도 기억하네.'),
   person('jester', '어릿광대', '🃏', '사람들을 웃긴다', '안녕, 안녕! 물구나무서서 인사해도 될까?', '웃기는 건 쉬워. 웃을 때를 고르는 게 어렵지!'),
-  person('officer', '청년무관', '🤺', '새해 첫 달 끝 무렵에만 보인다', '아, 안녕. 여기서 또래를 만날 줄은 몰랐네.', '성 밖 이야기를 들려줄래? 나는 나갈 일이 별로 없거든.'),
+  person('officer', '청년무관', '🤺', '1월에만 보인다', '아, 안녕. 여기서 또래를 만날 줄은 몰랐네.', '성 밖 이야기를 들려줄래? 나는 나갈 일이 별로 없거든.'),
 ];
 const known = [...courtiers.map((c) => c.name), jester.name, prince.name];
 if (known.join() !== people.map((p) => p.label).join()) throw new Error('성의 인물이 왕궁 표와 다름');
@@ -33,56 +34,65 @@ export const topics: (Choice & { id: 'greeting' | 'story' })[] = [
   { id: 'story', label: '이야기를 청한다', icon: '👂', about: '평소 생각을 들어 본다' },
 ];
 
-export const wearSlots = ['무기', '갑옷', '옷', '장식'] as const;
-export type WearSlot = (typeof wearSlots)[number];
-export type Item = Choice & { slot: WearSlot; price: number };
-/** 댄스파티에 입고 갈 수 있는 옷 */
-export const dresses = ['silk', 'ball'];
-const item = (slot: WearSlot, id: string, label: string, icon: string, price: number, about: string): Item => ({ id, label, icon, about, slot, price });
-/** 처음부터 입고 있는 옷 */
-export const FIRST_CLOTHES = 'everyday';
+/** 몸에 걸치는 것. 종류마다 하나씩이다. */
+export const wearKinds = ['무기', '갑옷', '의상'] as const;
+/** 가지고만 있어도 되는 것 */
+export const keepKinds = ['소지', '이벤트', '계절'] as const;
+export type Kind = (typeof wearKinds)[number] | (typeof keepKinds)[number];
+export type Item = Choice & { kind: Kind; price?: number; age?: number; peddler?: boolean; sellable: boolean };
+
+const icons: Record<string, string> = {
+  곤봉: '🏏', '구리 검': '🗡️', '철제 단검': '🗡️', '철제 장검': '⚔️', 양손철검: '⚔️', '미스릴 검': '🗡️', 동방도: '🗡️', '은사의 검': '🏅', '발키리의 검': '🪽', '무신의 검': '🔥',
+  책: '📕', 인형: '🧸', 시집: '📖', 찻잔: '🫖', '귀부인의 반지': '💍', '명장의 붓': '🖌️', '왕가의 하프': '🪕', '요정의 꿀': '🍯', '칠흑의 비늘': '🖤', '얼음의 조각': '🧊', '은색 모피': '🐺', '드래곤의 이빨': '🦷',
+  '아버지의 지팡이': '🪄', '아버지의 소드': '🗡️', '아버지의 드레스': '👗', '정령의 반지': '💍', '유니콘의 뿔피리': '🦄', '악마의 펜던트': '😈', '비너스의 목걸이': '📿', '인어의 눈물': '💧',
+};
+const kindIcons: Record<string, string> = { 무기: '⚔️', 갑옷: '🛡️', 의상: '👗', 소지: '🎁', 이벤트: '✨' };
+const uses: Record<string, string> = {
+  '정령의 반지': '서부의 오아시스에 가져간다', '유니콘의 뿔피리': '동부의 숲에서 분다', '악마의 펜던트': '서부의 악마의 동굴에 가져간다',
+  '비너스의 목걸이': '생일마다 기품·매력·감수성이 나이만큼 오른다', '인어의 눈물': '쉴 때 바다에서 인어를 만난다',
+};
+export const signed = (n: number) => `${n > 0 ? '+' : '−'}${Math.abs(n)}`;
+const effects = (o: Record<string, number> = {}) => Object.entries(o).map(([k, n]) => `${k} ${signed(n)}`);
+/** 능력치에 영향을 주는 물건은 위키의 계산(world.mjs)과 같은 표를 쓴다. 이름이 곧 id다. */
 export const items: Item[] = [
-  item('무기', 'dagger', '단검', '🗡️', 80, '가볍고 다루기 쉽다'),
-  item('무기', 'sword', '장검', '⚔️', 300, '묵직하고 날이 길다'),
-  item('무기', 'staff', '나무 지팡이', '🪄', 200, '마력을 모으기 좋다'),
-  item('갑옷', 'leather', '가죽 갑옷', '🦺', 150, '움직이기 편하다'),
-  item('갑옷', 'chain', '사슬 갑옷', '⛓️', 400, '촘촘한 쇠고리로 엮었다'),
-  item('옷', FIRST_CLOTHES, '평상복', '👕', 40, '늘 입는 편한 옷'),
-  item('옷', 'summer', '여름옷', '👒', 90, '얇고 시원하다'),
-  item('옷', 'winter', '겨울옷', '🧥', 120, '두툼하고 따뜻하다'),
-  item('옷', 'silk', '비단 드레스', '👗', 450, '은은하게 빛나는 나들이옷'),
-  item('옷', 'ball', '무도회 드레스', '✨', 800, '춤출 때 치맛자락이 곱게 퍼진다'),
-  item('장식', 'ribbon', '머리 리본', '🎀', 30, '단정하게 묶는 붉은 리본'),
-  item('장식', 'necklace', '은 목걸이', '📿', 180, '작은 별 모양이 달렸다'),
+  ...Object.entries(ITEMS).map(([id, i]): Item => ({
+    id, label: id, icon: icons[id] ?? kindIcons[i.kind], kind: i.kind as Kind, price: i.price, age: i.age, peddler: i.peddler,
+    about: uses[id] ?? [...effects(i.give), ...effects(i.rep), ...effects(i.once).map((e) => `얻을 때 ${e}`), ...(i.age ? [`${i.age}세부터`] : [])].join(', '),
+    // 얻을 때 한 번 듣는 물건은 되팔고 다시 사면 끝없이 쓸 수 있어 팔지 못한다.
+    sellable: !!i.price && !i.once,
+  })),
+  { id: '하복', label: '하복', icon: '👒', kind: '계절', price: SEASON_PRICE.summer, about: '8월의 폭염에 체력을 잃지 않는다. 한 번 사면 계속 입는다', sellable: false },
+  { id: '동복', label: '동복', icon: '🧥', kind: '계절', price: SEASON_PRICE.winter, about: '2월의 한파에 체력을 잃지 않는다. 한 번 사면 계속 입는다', sellable: false },
 ];
 export const itemOf = (id: string): Item => items.find((i) => i.id === id)!;
 
-export type Service = Talk & { price: number };
-export type Shop = Choice & { sells?: WearSlot[]; services?: Service[] };
+/** services는 위키에 효과가 정해져 있지 않아 값을 받지 않고 이야기만 나온다. */
+export type Shop = Choice & { sells?: Kind[]; peddler?: boolean; services?: Talk[] };
 export const shops: Shop[] = [
   { id: 'armory', label: '무기점', icon: '⚒️', about: '무기와 갑옷을 판다', sells: ['무기', '갑옷'] },
-  { id: 'tailor', label: '옷가게', icon: '🧵', about: '치수에 맞춰 옷을 지어 준다', sells: ['옷'] },
-  { id: 'general-store', label: '잡화점', icon: '🏺', about: '몸에 다는 장식을 판다', sells: ['장식'] },
+  { id: 'tailor', label: '의상점', icon: '🧵', about: '드레스와 계절 옷을 판다', sells: ['의상', '계절'] },
+  { id: 'general-store', label: '잡화점', icon: '🏺', about: '가지고만 있어도 좋은 물건을 판다', sells: ['소지'] },
+  { id: 'peddler', label: '행상인', icon: '🐪', about: '이번 달에만 머물며, 하나만 판다', peddler: true },
   {
     id: 'restaurant', label: '식당', icon: '🍽️', about: '함께 외식을 한다',
     services: [
-      { id: 'soup', label: '따뜻한 수프', icon: '🥣', about: '속이 편한 채소 수프', price: 10, replies: ['몸이 따뜻해졌어요.'] },
-      { id: 'roast', label: '고기구이', icon: '🍗', about: '큼직하게 구운 고기', price: 40, replies: ['배불러요! 정말 맛있었어요.'] },
-      { id: 'cake', label: '딸기 케이크', icon: '🍰', about: '생일에 어울리는 단맛', price: 30, replies: ['한 입만 더… 아니, 두 입만요!'] },
+      { id: 'soup', label: '따뜻한 수프', icon: '🥣', about: '속이 편한 채소 수프', replies: ['몸이 따뜻해졌어요.'] },
+      { id: 'roast', label: '고기구이', icon: '🍗', about: '큼직하게 구운 고기', replies: ['배불러요! 정말 맛있었어요.'] },
+      { id: 'cake', label: '딸기 케이크', icon: '🍰', about: '생일에 어울리는 단맛', replies: ['한 입만 더… 아니, 두 입만요!'] },
     ],
   },
   {
     id: 'chapel', label: '교회', icon: '⛪', about: '조용히 마음을 가다듬는다',
     services: [
-      { id: 'pray', label: '기도한다', icon: '🙏', about: '잠시 눈을 감는다', price: 0, replies: ['마음이 차분해졌어요.'] },
-      { id: 'donate', label: '기부한다', icon: '💝', about: '어려운 이웃을 돕는다', price: 50, replies: ['누군가에게 도움이 되면 좋겠어요.'] },
+      { id: 'pray', label: '기도한다', icon: '🙏', about: '잠시 눈을 감는다', replies: ['마음이 차분해졌어요.'] },
+      { id: 'donate', label: '기부한다', icon: '💝', about: '어려운 이웃을 돕는다', replies: ['누군가에게 도움이 되면 좋겠어요.'] },
     ],
   },
   {
     id: 'clinic', label: '병원', icon: '🩺', about: '몸 상태를 살핀다',
     services: [
-      { id: 'checkup', label: '진찰을 받는다', icon: '📋', about: '아픈 곳이 없는지 본다', price: 30, replies: ['의사 선생님이 푹 자는 게 최고래요.'] },
-      { id: 'medicine', label: '약을 짓는다', icon: '💊', about: '기운을 돋우는 약', price: 80, replies: ['으, 써요… 그래도 다 먹었어요.'] },
+      { id: 'checkup', label: '진찰을 받는다', icon: '📋', about: '아픈 곳이 없는지 본다', replies: ['의사 선생님이 푹 자는 게 최고래요.'] },
+      { id: 'medicine', label: '약을 짓는다', icon: '💊', about: '기운을 돋우는 약', replies: ['으, 써요… 그래도 다 먹었어요.'] },
     ],
   },
 ];

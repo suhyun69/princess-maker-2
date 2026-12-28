@@ -1,4 +1,4 @@
-// 아이템, 수확제, 행상인, 무사수행, 특수 인물의 계산. 밸런싱 스튜디오와 위키의 시뮬레이션이 이 파일을 함께 쓴다.
+// 아이템, 수확제, 행상인, 무사수행, 특수 인물의 계산. 밸런싱 스튜디오, 게임, 위키의 시뮬레이션이 이 파일을 함께 쓴다.
 // 효과와 조건은 '아이템'·'이벤트'·'무사수행' 문서를 따른다. 자료에 수치가 없어 정한 값은 '규칙/아이템과 이벤트 계산' 문서에 적었다.
 
 /** 능력치에 영향을 주는 아이템. max를 적지 않은 소지 아이템은 정해진 한도(stack)까지 겹친다. */
@@ -50,6 +50,8 @@ export const ITEMS = {
 const WEAR = ['무기', '갑옷', '의상'];
 const shop = Object.entries(ITEMS).filter(([, i]) => i.price && !i.peddler).map(([n]) => n);
 const PEDDLER_AT = [1000, 2000, 5000];
+/** 하복과 동복의 값 */
+export const SEASON_PRICE = { summer: 70, winter: 120 };
 
 export const REGIONS = ['동부', '남부', '북부', '서부'];
 /** 지역 → 사냥에서 이기면 얻는 것과 확률 */
@@ -78,7 +80,7 @@ const DEVIL_STATS = ['체력', '근력', '지능', '기품', '매력'];
 export const CONTESTS = ['무술대회', '요리대회', '댄스대회', '왕국 예술제'];
 export const TRIP = '무사수행';
 
-/** 한 해 11개월의 위치. 7월에 시작하고 1월은 6번째다. 수확제는 3번째 달(9월) 끝, 생일은 해가 바뀔 때다. */
+/** 한 해 11개월의 위치. 7월에 시작하고 1월은 6번째다. 10월 한 달의 수확제는 세지 않으며 3번째 달(9월)을 마친 뒤 계산한다. 생일은 해가 바뀔 때다. */
 const [BIRTHDAY, SUMMER, HARVEST, NEW_YEAR, WINTER, FATHER] = [1, 2, 3, 6, 7, 8];
 const mid = ([a, b]) => (a + b) / 2;
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
@@ -173,9 +175,10 @@ export function createWorld({ at, REP, fieldOf, max, basicMax, rate, cap, set })
     }
     refresh(p);
   };
+  const canHold = (p, name) => have(p, name) < limit(items[name]);
   const gain = (p, name) => {
     const item = items[name];
-    if (have(p, name) >= limit(item)) return;
+    if (!canHold(p, name)) return;
     p.items[name] = have(p, name) + 1;
     for (const [k, n] of Object.entries(item.once ?? {})) p.own[at[k]] = clamp(p.own[at[k]] + n, 0, basicMax);
     regear(p);
@@ -210,11 +213,15 @@ export function createWorld({ at, REP, fieldOf, max, basicMax, rate, cap, set })
     if (item.name === '악마의 펜던트') return [chance(set.west), [[MORALITY, -p.v[MORALITY]], [at.기품, 100], [CHARM, 100], [at.마력, 10]]];
     return [oldEnough(p, item) ? 1 : 0, itemList(p, item)];
   };
+  /** 행상인은 소지금이 처음 1,000·2,000·5,000G에 닿을 때 한 번씩 온다. 이번 달에 왔으면 true */
+  const peddlerComes = (p) => {
+    if (p.peddler >= PEDDLER_AT.length || p.gold < PEDDLER_AT[p.peddler]) return false;
+    p.peddler++;
+    return true;
+  };
   const shopping = (p, value) => {
     const off = discount(p);
-    // 행상인: 소지금이 처음 1,000·2,000·5,000G에 닿을 때 하나씩
-    if (p.peddler < PEDDLER_AT.length && p.gold >= PEDDLER_AT[p.peddler]) {
-      p.peddler++;
+    if (peddlerComes(p)) {
       let pick = null;
       let most = 1e-9;
       for (const item of Object.values(items)) {
@@ -254,31 +261,33 @@ export function createWorld({ at, REP, fieldOf, max, basicMax, rate, cap, set })
 
   /** 같은 목적의 특별한 만남은 한 해에 정해진 횟수까지만 있다. */
   const left = (p, kind) => (p.last[kind] ?? 0) < set.yearly * Math.ceil(p.month / 11);
-  /** 지금 떠날 수 있는 무사수행. {kind, chance, list: 성공하면 달라지는 양(기댓값), gold} */
-  const tripOptions = (p) => {
+  /** 지금 떠날 수 있는 무사수행. {kind, chance, list: 성공하면 달라지는 양(기댓값), gold}. all이면 승률이 낮은 것과 모든 지역의 사냥까지 보여 준다. */
+  const tripOptions = (p, all = false) => {
     if (!on) return [];
     const { v } = p;
     const out = [];
-    const put = (kind, region, chance, list, gold = 0, more = {}) => { if (chance >= set.dare / 100) out.push({ kind, region, chance, list, gold, ...more }); };
+    const put = (kind, region, chance, list, gold = 0, more = {}) => { if (all || chance >= set.dare / 100) out.push({ kind, region, chance, list, gold, ...more }); };
     if (p.bounty < BOUNTIES.length) {
       const b = BOUNTIES[p.bounty];
-      put('현상범', b.region, winChance(p, needOf[b.region] + set.bounty), [[better(p), mid(b.rep)]], b.gold);
+      put('현상범', b.region, winChance(p, needOf[b.region] + set.bounty), [[better(p), mid(b.rep)]], b.gold, { name: b.name });
     }
     let best = -1;
     for (let r = 0; r < 4; r++) if (winChance(p, needOf[r]) >= 0.6) best = r;
-    if (best >= 0) {
+    const hunt = (best) => {
       const list = [[at.업보, 9]];
       for (const [name, odds] of Object.entries(LOOT[best])) {
         if (have(p, name) < limit(items[name]) && items[name].kind === '소지') for (const [i, n] of items[name].list) list.push([i, n * odds]);
         if (name === '인어의 눈물' && !have(p, name)) list.push([SENSE, 20 * odds], [CHARM, 50 * odds]);
       }
       put('사냥', best, winChance(p, needOf[best]), list, set.hunt * (best + 1));
-    }
+    };
+    if (all) for (let r = 0; r < 4; r++) hunt(r);
+    else if (best >= 0) hunt(best);
     CHESTS.forEach(([region, name], i) => {
-      if (!p.chests[i] && have(p, name) < limit(items[name])) put('보물상자', region, reach(p, region), itemList(p, items[name]), 0, { index: i });
+      if (!p.chests[i] && have(p, name) < limit(items[name])) put('보물상자', region, reach(p, region), itemList(p, items[name]), 0, { index: i, name });
     });
     FAIRIES.forEach((f, i) => {
-      if (v[SENSE] >= f.sense && left(p, '요정')) put('요정', f.region, reach(p, f.region), [[at[f.skill], mid(f.gain)], [STRESS, -v[STRESS]]], 0, { index: i });
+      if (v[SENSE] >= f.sense && left(p, '요정')) put('요정', f.region, reach(p, f.region), [[at[f.skill], mid(f.gain)], [STRESS, -v[STRESS]]], 0, { index: i, name: f.skill });
     });
     if (left(p, '엘프의 영목') && v[SENSE] >= 200 && !WEAR.some((k) => p.worn[k] && items[p.worn[k]].iron)) put('엘프의 영목', 0, 1, [[at.전투기술, -5], [at.마력, 5], [at.항마력, 5], [at.마법기술, 5]]);
     if (have(p, '유니콘의 뿔피리')) put('유니콘', 0, reach(p, 0), [[SENSE, 50]]);
@@ -352,6 +361,7 @@ export function createWorld({ at, REP, fieldOf, max, basicMax, rate, cap, set })
   /** 미술 교육 4번마다 100G를 내고 그때의 예술로 작품을 남긴다. 가장 잘된 작품을 해마다 낼 수 있다. */
   const paint = (p, lessons) => {
     if (Math.floor(lessons / 4) <= p.works || p.gold < 100) return;
+    p.note?.('그림');
     p.works = Math.floor(lessons / 4);
     p.gold -= 100;
     p.work = Math.max(p.work, Math.min(100, p.v[ART]));
@@ -377,27 +387,35 @@ export function createWorld({ at, REP, fieldOf, max, basicMax, rate, cap, set })
       const n = worthOf(p, c, value);
       if (n > most) [pick, most, index] = [c, n, i];
     });
-    if (!pick) return;
+    if (pick) compete(p, index);
+  };
+  /** 대회에 나간다. 우승했는지와 무술대회에서 이긴 경기 수 */
+  const compete = (p, index) => {
+    const pick = contestOf(p, index);
+    let rounds = 0;
     if (index === 0) {
       // 16강부터 네 번. 이길 때마다 상금을 조금 받는다.
       for (const chance of roundsOf(p)) {
-        if (p.rand() >= chance) return;
+        if (p.rand() >= chance) return { won: false, rounds };
         p.gold += p.rand() * set.fightPrize;
+        rounds++;
       }
-    } else if (p.rand() >= pick.chance) return;
+    } else if (p.rand() >= pick.chance) return { won: false, rounds };
     p.wins[index]++;
     p.gold += pick.gold;
     if (index === 1) { change(p, pick.list.slice(0, 2)); p.egg = p.month + 1; }
     else change(p, [pick.list[0], [at.기품, set.grace]]);
     if (pick.item) gain(p, pick.item);
     regear(p);
+    return { won: true, rounds };
   };
 
   // ── 달마다 ──
-  const seasonal = (p, key, cost) => {
+  const seasonal = (p, key, buys) => {
     if (p[key]) return;
-    if (p.gold >= cost) { p.gold -= cost; p[key] = true; }
-    else p.own[HEALTH] *= 2 / 3;
+    const cost = SEASON_PRICE[key];
+    if (buys && p.gold >= cost) { p.gold -= cost; p[key] = true; }
+    else { p.own[HEALTH] *= 2 / 3; p.note?.(key === 'summer' ? '폭염' : '한파'); }
   };
   /** 달이 시작할 때. value는 달라지는 양의 목록이 이 플레이어에게 얼마나 좋은지다. */
   const begin = (p, month, value, drills) => {
@@ -405,30 +423,37 @@ export function createWorld({ at, REP, fieldOf, max, basicMax, rate, cap, set })
     p.age = 10 + Math.floor((month - 1) / 11);
     if (!on) return;
     const place = month % 11;
-    if (place === BIRTHDAY && month > 1) {
-      if (p.gold >= 50) { p.gold -= 50; change(p, [[STRESS, -20]]); }
-      if (have(p, '비너스의 목걸이')) change(p, [[at.기품, p.age], [CHARM, p.age], [SENSE, p.age]]);
+    open(p, { birthday: place === BIRTHDAY && month > 1, summer: place === SUMMER, winter: place === WINTER, newYear: place === NEW_YEAR, father: place === FATHER }, drills, true);
+    shopping(p, value);
+  };
+  /** 달이 시작할 때 저절로 일어나는 일. today는 이달에 있는 날들, buys는 계절 옷을 알아서 사는지 */
+  const open = (p, today, drills, buys) => {
+    const { month } = p;
+    if (today.birthday) {
+      if (p.gold >= 50) { p.gold -= 50; change(p, [[STRESS, -20]]); p.note?.('생일'); }
+      if (have(p, '비너스의 목걸이')) { change(p, [[at.기품, p.age], [CHARM, p.age], [SENSE, p.age]]); p.note?.('목걸이'); }
     }
-    if (place === SUMMER) seasonal(p, 'summer', 70);
-    if (place === WINTER) seasonal(p, 'winter', 120);
-    if (place === NEW_YEAR) p.gold += set.grant;
-    if (place === FATHER && !p.items['아버지의 지팡이'] && !p.items['아버지의 소드'] && !p.items['아버지의 드레스']) {
+    if (today.summer) seasonal(p, 'summer', buys);
+    if (today.winter) seasonal(p, 'winter', buys);
+    if (today.newYear) { p.gold += set.grant; p.note?.('하사금'); }
+    if (today.father && !p.items['아버지의 지팡이'] && !p.items['아버지의 소드'] && !p.items['아버지의 드레스']) {
       const top = Math.max(p.v[FIGHTER], p.v[MAGIC], p.v[SOCIAL], p.v[HOUSE]);
       gain(p, p.v[FIGHTER] === top ? '아버지의 소드' : p.v[MAGIC] === top ? '아버지의 지팡이' : '아버지의 드레스');
+      p.note?.('아버지');
     }
-    if (p.spirit && month >= p.spirit) { p.spirit = 0; p.gold += 2000; change(p, [[SENSE, 100]]); }
-    if (p.egg && month >= p.egg) { p.egg = 0; change(p, [[SENSE, 100]]); }
+    if (p.spirit && month >= p.spirit) { p.spirit = 0; p.gold += 2000; change(p, [[SENSE, 100]]); p.note?.('정령'); }
+    if (p.egg && month >= p.egg) { p.egg = 0; change(p, [[SENSE, 100]]); p.note?.('알'); }
     refresh(p);
-    if (p.v[SENSE] >= 300 && !have(p, '요정의 드레스')) gain(p, '요정의 드레스');
+    if (p.v[SENSE] >= 300 && !have(p, '요정의 드레스')) { gain(p, '요정의 드레스'); p.note?.('요정'); }
     const next = VALKYRIE[p.valkyrie];
     if (next && month - p.valkyrieAt >= 11 && drills + p.trips >= next[0] && p.v[FIGHTER] >= next[1]) {
       p.valkyrie++;
       p.valkyrieAt = month;
       if (typeof next[2] === 'string') gain(p, next[2]);
       else change(p, Object.entries(next[2]).map(([k, n]) => [at[k], n]));
+      p.note?.('발키리');
     }
     refresh(p);
-    shopping(p, value);
   };
   /** 달이 끝날 때 */
   const end = (p, value, lessons) => {
@@ -441,8 +466,9 @@ export function createWorld({ at, REP, fieldOf, max, basicMax, rate, cap, set })
   const rest = (p) => {
     if (!have(p, '인어의 눈물')) return;
     delete p.items['인어의 눈물'];
+    p.note?.('인어');
     change(p, [[SENSE, 20], [CHARM, 50]]);
     regear(p);
   };
-  return { on, init, refresh, deltas, begin, end, rest, bestTrip, anyTrip, travel, discount, gain };
+  return { on, init, refresh, regear, deltas, begin, open, end, rest, bestTrip, anyTrip, tripOptions, travel, contestOf, compete, paint, peddlerComes, canHold, oldEnough: (p, name) => oldEnough(p, items[name]), discount, gain };
 }

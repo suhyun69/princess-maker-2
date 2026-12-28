@@ -35,7 +35,7 @@ export const groupOfEnding: Record<string, string> = Object.fromEntries(
 );
 
 /** mulberry32. 플레이마다 시드를 고정해 수치만 바꾼 결과를 서로 비교할 수 있게 한다. */
-function random(seed: number) {
+export function random(seed: number) {
   let a = seed | 0;
   return () => {
     a = (a + 0x6d2b79f5) | 0;
@@ -133,6 +133,7 @@ export type Play = WorldPlay & {
   met: number[];
   /** 지금이 청년무관이 오는 1월인지 */
   january: boolean;
+  blood: string;
   /** 이번 달에 이미 만난 사람. 같은 사람은 한 달에 한 번만 만난다. */
   seen: boolean[];
 };
@@ -166,106 +167,137 @@ type Choose = (p: Play) => number | Trip;
 type Meet = (p: Play) => number;
 type Watch = { trip?: (t: Trip, win: boolean) => void; move?: (m: Move, win: boolean) => void; month?: (n: number, p: Play, sick: boolean, bad: boolean) => void };
 
-/** 88개월을 한 번 진행하고 엔딩 id를 돌려준다. prepare는 시작 상태를 보고 행동을 고르는 방법을 정한다. */
-export function play(c: Compiled, rand: () => number, prepare: (p: Play) => { choose: Choose; meet: Meet; value: Value }, watch: Watch = {}): { ending: string; p: Play } {
-  const { config, moves, rest, max, world } = c;
-  const { rules, players } = config;
-  const v = new Float64Array(quantities.length);
-  const p = { v, talent: allReputations.map(() => 1 + ((rand() * 2 - 1) * rules.talentSpread) / 100), gold: rules.startGold, jobScores: {}, counts: moves.map(() => 0),
+const add = ({ max }: Compiled, p: Play, i: number, amount: number) => { p.own[i] = Math.min(max[i], Math.max(0, p.own[i] + amount)); };
+const apply = (c: Compiled, p: Play, m: Move) => { for (let k = 0; k < m.at.length; k++) p.own[m.at[k]] = after(c, p, m.at[k], m.by[k]); };
+
+/** 시작 상태를 만든다. blood를 주면 그 혈액형으로 태어난다. */
+export function born(c: Compiled, rand: () => number, blood?: string): Play {
+  const { config, moves, max, world } = c;
+  const { rules } = config;
+  const p = { v: new Float64Array(quantities.length), talent: allReputations.map(() => 1 + ((rand() * 2 - 1) * rules.talentSpread) / 100), gold: rules.startGold, jobScores: {}, counts: moves.map(() => 0),
     met: Array(PRINCE + 1).fill(0), ties: courtiers.map(() => 0), january: false, seen: [], rand } as unknown as Play;
   world.init(p);
   p.tiesTotal = () => tiesOf(p);
-  const { own } = p;
-  const blood = Object.entries(bloodTypes[Math.floor(rand() * bloodTypes.length)].monthly).map(([k, n]) => [indexOf[k], n]);
+  const roll = bloodTypes[Math.floor(rand() * bloodTypes.length)];
+  p.blood = (bloodTypes.find((b) => b.name === blood) ?? roll).name;
   allStats.forEach((s, i) => {
     const spread = s === '업보' || s === '스트레스' ? 0 : config.startSpread;
-    own[i] = Math.min(max[i], Math.max(0, config.start[s] + (rand() * 2 - 1) * spread));
+    p.own[i] = Math.min(max[i], Math.max(0, config.start[s] + (rand() * 2 - 1) * spread));
   });
-  const rate = () => world.refresh(p);
-  const add = (i: number, amount: number) => { own[i] = Math.min(max[i], Math.max(0, own[i] + amount)); };
-  const apply = (m: Move) => { for (let k = 0; k < m.at.length; k++) own[m.at[k]] = after(c, p, m.at[k], m.by[k]); };
+  world.refresh(p);
+  return p;
+}
+/** 왕궁에서 i번째 사람을 만난다. */
+export function visit(c: Compiled, p: Play, i: number) {
+  const { jester } = c.config.castle;
+  if (i < JESTER) p.ties[i] += tieGain(c, p, i);
+  if (i === JESTER) {
+    add(c, p, SENSE, jester.sense);
+    // 평가가 0이면 더 깎이지 않으므로, 실제로 깎인 만큼만 남긴다.
+    p.minus[SOCIAL] += Math.min(jester.social, p.v[REPUTATION_AT + SOCIAL]);
+    c.world.refresh(p);
+  }
+  p.met[i]++;
+  if (c.world.on && i === JESTER && p.met[i] === jester.harpAt) c.world.gain(p, '왕가의 하프');
+}
+/** 그달의 질병과 불량 */
+export type Condition = { sick: boolean; bad: boolean };
+export const conditionOf = ({ config: { rules } }: Compiled, { v }: Play): Condition => ({
+  sick: v[STRESS] - v[HEALTH] >= rules.sickFrom,
+  bad: v[STRESS] - Math.max(v[MORALITY], v[FAITH]) >= rules.badFrom,
+});
+/** 한 칸을 쉰다. */
+export function relax(c: Compiled, p: Play) {
+  const { rest, world } = c;
+  // 쉬는 데 드는 돈이 모자라면 있는 만큼만 쓴다.
+  p.gold = Math.max(0, p.gold + rest.gold);
+  add(c, p, STRESS, rest.stress);
+  apply(c, p, rest);
+  world.rest(p);
+  world.refresh(p);
+}
+/** 행동이 성공할 확률(%) */
+export function successOf({ config: { rules } }: Compiled, p: Play, m: Move, { sick, bad }: Condition): number {
+  let chance = 100 - Math.max(0, p.v[STRESS] - rules.stressFrom) * rules.stressPenalty;
+  if (sick) chance -= rules.sickPenalty;
+  // 문서 5.4: 불량은 노동 성공률을 낮춘다.
+  if (bad && m.job) chance -= rules.badPenalty;
+  return Math.max(rules.minSuccess, chance);
+}
+/** 한 칸 동안 행동을 한다. 성공하면 true */
+export function work(c: Compiled, p: Play, pick: number, condition: Condition): boolean {
+  const m = c.moves[pick];
+  const win = p.rand() * 100 < successOf(c, p, m, condition);
+  // 교육비는 실패해도 들고, 급여는 성공해야 받는다.
+  if (win || m.gold < 0) p.gold += costOf(c, p, m);
+  if (win) {
+    p.counts[pick]++;
+    if (m.job) p.jobScores[m.job] = (p.jobScores[m.job] ?? 0) + m.jobWeight;
+    apply(c, p, m);
+  }
+  add(c, p, STRESS, m.stress);
+  c.world.refresh(p);
+  return win;
+}
+/** 혈액형의 한 달 효과 */
+export function monthly(c: Compiled, p: Play) {
+  for (const [k, n] of Object.entries(bloodTypes.find((b) => b.name === p.blood)!.monthly)) add(c, p, indexOf[k], n);
+  c.world.refresh(p);
+}
+/** 달이 바뀔 때 질병이 깊으면 숨질 수 있다. */
+export const dies = ({ config: { rules } }: Compiled, p: Play) =>
+  p.rand() * 100 < rules.deathChance && p.v[STRESS] - p.v[HEALTH] >= rules.deathFrom;
+/** 어떤 행동에 성공한 횟수 */
+export const countOf = (c: Compiled, p: Play, name: string) => p.counts[c.moves.findIndex((m) => m.name === name)] ?? 0;
+export const drillsOf = (c: Compiled, p: Play) => countOf(c, p, '검술 교육') + countOf(c, p, '격투술 교육');
+export const finish = (c: Compiled, p: Play) => judge(
+  {
+    v: Object.fromEntries(quantities.map((q, i) => [q, p.v[i]])), jobScores: p.jobScores,
+    paintingCount: countOf(c, p, '미술 교육'), danceCount: countOf(c, p, '무용 교육'),
+    harp: p.met[JESTER] >= c.config.castle.jester.harpAt,
+  },
+  c.config.rules,
+);
 
-  const visit = (i: number) => {
-    if (i < JESTER) p.ties[i] += tieGain(c, p, i);
-    if (i === JESTER) {
-      const { sense, social } = config.castle.jester;
-      add(SENSE, sense);
-      // 평가가 0이면 더 깎이지 않으므로, 실제로 깎인 만큼만 남긴다.
-      p.minus[SOCIAL] += Math.min(social, v[REPUTATION_AT + SOCIAL]);
-      rate();
-    }
-    p.met[i]++;
-    if (world.on && i === JESTER && p.met[i] === config.castle.jester.harpAt) world.gain(p, '왕가의 하프');
-  };
-
-  rate();
+/** 88개월을 한 번 진행하고 엔딩 id를 돌려준다. prepare는 시작 상태를 보고 행동을 고르는 방법을 정한다. */
+export function play(c: Compiled, rand: () => number, prepare: (p: Play) => { choose: Choose; meet: Meet; value: Value }, watch: Watch = {}): { ending: string; p: Play } {
+  const { config, moves, rest, world } = c;
+  const { rules, players } = config;
+  const p = born(c, rand);
   const { choose, meet, value } = prepare(p);
-  const count = (name: string) => p.counts[moves.findIndex((m) => m.name === name)] ?? 0;
   const restAt = players.restAt + (rand() * 2 - 1) * players.restSpread;
   watch.month?.(0, p, false, false);
 
   for (let month = 1; month <= MONTHS; month++) {
-    world.begin(p, month, value, count('검술 교육') + count('격투술 교육'));
-    const sick = v[STRESS] - v[HEALTH] >= rules.sickFrom;
-    const bad = v[STRESS] - Math.max(v[MORALITY], v[FAITH]) >= rules.badFrom;
+    world.begin(p, month, value, drillsOf(c, p));
+    const condition = conditionOf(c, p);
     p.january = isJanuary(month);
     p.seen.length = 0;
     for (let n = 0; n < config.castle.visits; n++) {
       const i = meet(p);
       if (i < 0 || !canMeet(c, p, i)) break;
-      visit(i);
+      visit(c, p, i);
       p.seen[i] = true;
     }
     for (let slot = 0; slot < rules.actionsPerMonth; slot++) {
-      const pick = v[STRESS] >= restAt ? -1 : choose(p);
+      const pick = p.v[STRESS] >= restAt ? -1 : choose(p);
       if (typeof pick !== 'number') {
         const win = world.travel(p, pick);
         watch.trip?.(pick, win);
-        continue;
-      }
-      if (pick < 0) {
-        // 쉬는 데 드는 돈이 모자라면 있는 만큼만 쓴다.
-        p.gold = Math.max(0, p.gold + rest.gold);
-        add(STRESS, rest.stress);
-        apply(rest);
-        world.rest(p);
-        rate();
+      } else if (pick < 0) {
+        relax(c, p);
         watch.move?.(rest, true);
-        continue;
+      } else {
+        const win = work(c, p, pick, condition);
+        watch.move?.(moves[pick], win);
       }
-      const m = moves[pick];
-      let chance = 100 - Math.max(0, v[STRESS] - rules.stressFrom) * rules.stressPenalty;
-      if (sick) chance -= rules.sickPenalty;
-      // 문서 5.4: 불량은 노동 성공률을 낮춘다.
-      if (bad && m.job) chance -= rules.badPenalty;
-      const win = rand() * 100 < Math.max(rules.minSuccess, chance);
-      // 교육비는 실패해도 들고, 급여는 성공해야 받는다.
-      if (win || m.gold < 0) p.gold += costOf(c, p, m);
-      if (win) {
-        p.counts[pick]++;
-        if (m.job) p.jobScores[m.job] = (p.jobScores[m.job] ?? 0) + m.jobWeight;
-        apply(m);
-      }
-      add(STRESS, m.stress);
-      rate();
-      watch.move?.(m, win);
     }
-    for (const [i, n] of blood) add(i, n);
-    rate();
-    world.end(p, value, count('미술 교육'));
-    // 달이 바뀔 때 질병이 깊으면 숨질 수 있다.
-    if (rand() * 100 < rules.deathChance && v[STRESS] - v[HEALTH] >= rules.deathFrom) return { ending: 'X01', p };
-    watch.month?.(month, p, sick, bad);
+    monthly(c, p);
+    world.end(p, value, countOf(c, p, '미술 교육'));
+    if (dies(c, p)) return { ending: 'X01', p };
+    watch.month?.(month, p, condition.sick, condition.bad);
   }
-  const ending = judge(
-    {
-      v: Object.fromEntries(quantities.map((q, i) => [q, v[i]])), jobScores: p.jobScores,
-      paintingCount: count('미술 교육'), danceCount: count('무용 교육'),
-      harp: p.met[JESTER] >= config.castle.jester.harpAt,
-    },
-    rules,
-  );
-  return { ending, p };
+  return { ending: finish(c, p), p };
 }
 
 export const seeded = (seed: number, run: number) => random(seed * 1_000_003 + run * 7919);
