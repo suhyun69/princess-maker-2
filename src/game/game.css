@@ -1,0 +1,105 @@
+.game {
+  --ink: #3a2a26; --soft: #705b4d; --paper: #f6ecd8; --card: #fffaf0; --gold: #b98a3a; --line: #d8c196; --wine: #8c3037;
+  height: 100%; overflow: auto; padding: 20px; display: flex;
+  background: radial-gradient(circle at 25% 35%, #54667c, #2b3346 55%, #1d2231);
+  color: var(--ink); font-size: 15px; line-height: 1.5;
+}
+.game :is(h1, h2, h3, p, dl, dd, ol, figure, fieldset) { margin: 0; padding: 0; }
+.game :is(h1, h3) { font-family: 'Nanum Myeongjo', AppleMyungjo, 'Noto Serif KR', serif; }
+.game h1 { font-size: 24px; outline: none; }
+.game h3 { font-size: 16px; color: var(--wine); }
+.game :is(button, input, select) { font: inherit; color: inherit; }
+.game :is(button, select) { cursor: pointer; }
+.game button:disabled { cursor: not-allowed; }
+.game :is(button, input, select):focus-visible { outline: 3px solid #2f73b8; outline-offset: 2px; }
+
+/* 원작처럼 두 겹 테두리를 두른 창 */
+.game .window { background: var(--paper); border: 2px solid var(--gold); border-radius: 10px; box-shadow: inset 0 0 0 4px var(--paper), inset 0 0 0 5px var(--gold), 0 10px 30px #0007; }
+
+.game .room { width: 100%; max-width: 1180px; margin: 0 auto; display: grid; grid-template: auto minmax(0, 1fr) / minmax(230px, 34%) minmax(0, 1fr); gap: 16px; }
+.game .topbar { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px 28px; padding: 14px 24px; }
+.game .topbar .diet { margin-left: auto; color: var(--soft); }
+.game .portrait { display: grid; place-items: end center; padding: 20px 20px 10px; border: 2px solid var(--gold); border-radius: 160px 160px 10px 10px; background: linear-gradient(#a9c4d2, #e6dcc3 68%, #a57b57 68%, #8a6345); align-self: start; }
+.game .portrait img { display: block; width: 100%; height: min(560px, calc(100vh - 220px)); min-height: 280px; object-fit: contain; }
+.game .panel { padding: 24px; display: flex; flex-direction: column; gap: 16px; }
+.game .panel-head { display: flex; justify-content: space-between; align-items: center; min-height: 40px; }
+.game .panel footer { margin-top: auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; color: var(--soft); }
+.game .hint { color: var(--soft); }
+.game .hint b { color: var(--wine); }
+
+.game :is(.panel-head, .actions, .setup, .ask) button, .game .kinds button { min-height: 40px; padding: 6px 18px; background: var(--card); border: 1px solid var(--gold); border-radius: 8px; }
+.game button.primary { background: var(--wine); border-color: var(--wine); color: #fff; font-weight: 600; }
+.game button.primary:disabled { background: #cdbfa9; border-color: #cdbfa9; color: #63564a; }
+.game button.quiet { min-height: 36px; padding: 4px 10px; background: none; border: 0; color: var(--soft); text-decoration: underline; }
+.game .actions button:disabled:not(.primary) { opacity: .5; }
+.game .actions { display: flex; justify-content: flex-end; gap: 10px; }
+
+.game .choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(215px, 1fr)); gap: 10px; }
+.game .choice { position: relative; display: flex; align-items: center; gap: 12px; min-height: 68px; padding: 10px 14px; text-align: left; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+.game .choice:hover:enabled { border-color: var(--wine); background: #fff; }
+.game .choice[aria-pressed=true] { border-color: var(--wine); box-shadow: inset 0 0 0 1px var(--wine); background: #fbe9e0; }
+.game .choice:disabled { background: none; border-style: dashed; color: var(--soft); }
+.game .choice:disabled .icon { filter: grayscale(1); opacity: .6; }
+.game .choice em { margin-left: auto; font-size: 12px; font-style: normal; white-space: nowrap; }
+.game .icon { font-size: 26px; line-height: 1; }
+.game .text { display: flex; flex-direction: column; min-width: 0; }
+.game small { font-size: 13px; color: var(--soft); }
+
+.game .slots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.game .slot { position: relative; }
+.game .slot > button:first-child { width: 100%; min-height: 66px; padding: 8px 12px; display: flex; flex-direction: column; text-align: left; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+.game .slot.current > button:first-child { border-color: var(--wine); box-shadow: inset 0 0 0 1px var(--wine); }
+.game .slot .empty { font-weight: 400; color: var(--soft); }
+.game .slot .clear { position: absolute; top: 2px; right: 2px; width: 32px; height: 32px; border: 0; background: none; color: var(--soft); font-size: 18px; }
+.game .kinds { display: flex; gap: 6px; }
+.game .kinds button { flex: 1; }
+.game .kinds button[aria-pressed=true] { background: var(--ink); border-color: var(--ink); color: #fff; }
+
+.game .progress { list-style: none; display: grid; gap: 10px; }
+.game .progress li { position: relative; overflow: hidden; display: flex; align-items: center; gap: 14px; padding: 14px 16px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+.game .progress li.now { border-color: var(--wine); }
+.game .progress .state { margin-left: auto; color: var(--soft); }
+.game .progress .meter { position: absolute; inset: auto 0 0; height: 4px; }
+.game .progress .meter i { display: block; height: 100%; width: 0; background: var(--wine); }
+.game .progress .done .meter i { width: 100%; }
+.game .progress .now .meter i { animation: game-fill linear forwards; }
+@keyframes game-fill { to { width: 100%; } }
+
+.game .status-grid { columns: 190px; column-gap: 24px; }
+.game .status-grid section { break-inside: avoid; padding-bottom: 18px; }
+.game dl div { display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.game dd { font-weight: 600; font-variant-numeric: tabular-nums; }
+
+.game .setup { width: 100%; max-width: 460px; margin: auto; padding: 32px; display: grid; gap: 18px; }
+.game .line { display: flex; align-items: center; gap: 10px; border: 0; }
+.game .line > span, .game .line legend { width: 56px; }
+.game .line legend { float: left; margin-right: 0; padding: 0; }
+.game label.line { gap: 0; }
+.game label.line input { margin-left: 38px; flex: 1; min-width: 0; }
+.game .line :is(input:not([type=radio]), select) { min-height: 40px; padding: 6px 10px; background: var(--card); border: 1px solid var(--gold); border-radius: 8px; }
+.game .pill { display: flex; align-items: center; gap: 4px; min-height: 40px; }
+
+.game .said { margin: 0; padding: 14px 18px; background: var(--card); border-left: 4px solid var(--wine); border-radius: 4px 8px 8px 4px; }
+.game .said b { color: var(--wine); }
+.game .belongings { display: grid; gap: 8px; }
+.game .owned { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 14px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+.game .owned.worn { border-color: var(--wine); }
+.game .owned .text { flex: 1 1 150px; }
+.game .owned .actions { align-items: center; margin-left: auto; }
+.game .owned em { font-style: normal; color: var(--wine); font-weight: 600; }
+
+@media (max-width: 760px) {
+  .game { padding: 10px; }
+  .game .room { grid-template: auto auto 1fr / minmax(0, 1fr); gap: 10px; }
+  .game .topbar { padding: 12px 16px; gap: 2px 16px; }
+  .game .portrait { padding: 8px; border-radius: 10px; }
+  .game .portrait img { height: 170px; min-height: 0; }
+  .game .panel { padding: 18px 16px; }
+  .game .choices { grid-template-columns: minmax(0, 1fr); }
+  .game .choice { min-height: 60px; }
+  .game .panel > .actions { position: sticky; bottom: -10px; margin: 0 -8px; padding: 10px 8px; background: var(--paper); }
+  .game .panel > .actions button { flex: 1; padding: 6px 8px; }
+  .game .kinds button { padding: 6px 4px; white-space: nowrap; }
+  .game .setup { padding: 24px 18px; }
+}
+@media (prefers-reduced-motion: reduce) { .game .progress .now .meter i { animation: none; } }
