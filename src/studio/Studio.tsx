@@ -13,8 +13,8 @@ import { effectiveCount, groupOfEnding, type Result } from './simulate';
 import './studio.css';
 
 const STORAGE = 'balance-studio';
-/** 2부터 한 달 행동 수의 기본값이 3이고, 4부터 등급별 목표가 S·A·B·C·D로 나뉘었고, 5부터 B·C·D 목표가 바뀌었다. */
-const VERSION = 5;
+/** 2부터 한 달 행동 수의 기본값이 3이고, 4부터 등급별 목표가 S·A·B·C·D로 나뉘었고, 5부터 B·C·D 목표가, 6부터 아이템·이벤트를 넣으면서 S 목표가 바뀌었다. */
+const VERSION = 6;
 const defaults = sanitize(null);
 /** 밸런스 점검의 목표에 맞춰 여러 조합을 시뮬레이션해 찾은 수치 */
 const recommended = sanitize(recommendedFile);
@@ -158,6 +158,28 @@ function CastleCard({ now, base }: { now: Result; base: Result }) {
   );
 }
 
+/** 무사수행과 수확제를 얼마나 겪었고 어떤 아이템을 갖고 끝났는지 */
+function WorldCard({ now, base }: { now: Result; base: Result }) {
+  const each = (n: number, r: Result) => (n / r.runs).toFixed(2);
+  const kinds = Object.entries(now.world.kinds).sort((a, b) => b[1].tries - a[1].tries);
+  const items = Object.entries(now.world.items).sort((a, b) => b[1] - a[1]);
+  if (!now.world.trips && !items.length) return null;
+  return (
+    <Card title="아이템과 이벤트" note={`플레이어 한 명당 평균입니다. 무사수행은 ${each(now.world.trips, now)}번(기준 ${each(base.world.trips, base)}번) 떠났습니다.`}>
+      <div className="scroll">
+        <table className="endings castle">
+          <thead><tr><th>무사수행·수확제</th><th>횟수</th><th>성공</th></tr></thead>
+          <tbody>
+            {kinds.map(([name, k]) => <tr key={name}><td>{name}</td><td>{each(k.tries, now)}</td><td>{pct(k.wins / (k.tries || 1))}</td></tr>)}
+            {Object.entries(now.world.contests).map(([name, n]) => <tr key={name}><td>{name} 우승</td><td>{each(n, now)}</td><td>–</td></tr>)}
+          </tbody>
+        </table>
+        <p className="note">끝까지 가진 비율: {items.slice(0, 16).map(([name, n]) => `${name} ${whole(n / now.runs)}`).join(' · ')}</p>
+      </div>
+    </Card>
+  );
+}
+
 function Results({ now, base, seek, baseSeek, ranges, onRanges }: {
   now: Result; base: Result; seek: Seek | null; baseSeek: Seek | null; ranges: GoalRanges; onRanges: (r: GoalRanges) => void;
 }) {
@@ -267,6 +289,7 @@ function Results({ now, base, seek, baseSeek, ranges, onRanges }: {
           </>
         )}
         <CastleCard now={now} base={base} />
+        <WorldCard now={now} base={base} />
         <Card wide title="엔딩별 비율">
           <label className="check"><input type="checkbox" checked={onlyMissing} onChange={(e) => setOnlyMissing(e.target.checked)} /> 안 나온 엔딩만 보기</label>
           <div className="scroll">
@@ -285,7 +308,7 @@ function Results({ now, base, seek, baseSeek, ranges, onRanges }: {
                       </td>
                       <td>{pct((base.endings[e.id] ?? 0) / base.runs)}</td>
                       <td>{seek ? (e.id in seek ? whole(seek[e.id]) : '–') : '…'}</td>
-                      <td>{endingRules[e.id].join(' · ')}{seek && gradeIds.S.includes(e.id) && seek[e.id] === 0 && ' (행동만으로는 어려움. 이벤트·아이템 보너스 필요)'}</td>
+                      <td>{endingRules[e.id].join(' · ')}{seek && gradeIds.S.includes(e.id) && seek[e.id] === 0 && ' (이번에는 0회. A등급의 노력에 이벤트·아이템 보너스까지 필요)'}</td>
                     </tr>
                   );
                 })}

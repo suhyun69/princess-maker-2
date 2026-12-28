@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { courtiers, HARP, jester, prince, TIES_MAX, TIES_START } from '../castle';
-import { allStats, defaultConfig, playerTypes, REST, type Config, type PlayerConfig, type Rules } from './config';
+import { allStats, defaultConfig, playerTypes, REST, type Config, type PlayerConfig, type Rules, type WorldConfig } from './config';
 import type { Result } from './simulate';
 
 type Update = (change: (draft: Config) => void) => void;
@@ -89,10 +89,11 @@ const ruleGroups: { title: string; note: string; fields: RuleField[] }[] = [
     fields: [['badFrom', '불량이 되는 비행지수', '', 1], ['badPenalty', '불량일 때 근무 성공률 감소', '%p', 0, 100]],
   },
   {
-    title: '성장', note: '평가는 해당 기술 3개의 합에 배율을 곱한 값입니다. 덜 오르는 정도가 0이면 늘 같은 양이 오르고, 1이면 기술이 50일 때 절반만 오릅니다. 평가 상한을 420으로 두면 S등급(421)은 이벤트나 아이템 보너스가 있어야 합니다.',
+    title: '성장', note: '평가는 해당 기술 3개의 합에 배율을 곱한 값입니다. 덜 오르는 정도가 0이면 늘 같은 양이 오르고, 1이면 기술이 50일 때 절반만 오릅니다. 평가 상한을 420으로 두면 S등급(421)은 이벤트나 아이템 보너스가 있어야 합니다. 만능 계열만 등급 기준을 따로 둡니다.',
     fields: [
       ['growth', '능력치 증가 배율', '배', 0, 100, 0.1], ['slowdown', '기술이 높을수록 덜 오르는 정도', '', 0, 5, 0.1], ['reputationRate', '평가 배율', '배', 0, 100, 0.01],
-      ['reputationCap', '행동만으로 얻는 평가 상한', '', 1], ['evenA', '만능 계열이 A등급이 되는 평가', '', 0],
+      ['reputationCap', '행동만으로 얻는 평가 상한', '', 1], ['evenS', '만능 계열이 S등급이 되는 평가', '', 0],
+      ['evenA', '만능 계열이 A등급이 되는 평가', '', 0],
       ['evenB', '만능 계열이 B등급이 되는 평가', '', 0],
       ['evenC', '만능 계열이 C등급이 되는 평가', '', 0],
       ['talentSpread', '타고난 기술 성장 차이(±)', '%', 0, 100, 5],
@@ -116,7 +117,34 @@ const habits: [key: Exclude<keyof PlayerConfig, 'shares'>, label: string, min: n
   ['slip', '노리는 플레이어의 실수(%)', 0, 5, '특정 엔딩을 노릴 때 목표와 상관없는 행동을 하는 비율. 엔딩 난이도에만 쓴다'],
 ];
 
-const tabs = ['행동', '왕궁', '규칙', '시작값', '플레이어'] as const;
+const tabs = ['행동', '왕궁', '이벤트', '규칙', '시작값', '플레이어'] as const;
+
+type WorldField = [key: keyof WorldConfig, label: string, unit: string, min: number, max?: number];
+const worldGroups: { title: string; note: string; fields: WorldField[] }[] = [
+  {
+    title: '아이템·이벤트', note: '아이템의 효과와 얻는 방법은 위키를 따릅니다. 0이면 행동과 왕궁만 계산합니다. 보너스 상한은 아이템·이벤트로 얻는 평가를 평가마다 얼마까지 셀지입니다.',
+    fields: [
+      ['use', '사용(1) / 끄기(0)', '', 0, 1], ['bonusCap', '평가 보너스 상한', '', 0], ['stack', '같은 소지 아이템이 겹치는 수', '개', 1],
+      ['discount', '인맥 100마다 할인', '%', 0, 10], ['reserve', '물건을 살 때 남기는 돈', 'G', 0], ['grant', '1월의 하사금', 'G', 0],
+    ],
+  },
+  {
+    title: '무사수행', note: '행동 한 칸을 쓰고 스트레스는 쌓이지 않습니다. 전투력은 전사평가와 마법평가 중 높은 쪽이고, 적힌 값과 같으면 절반을 이깁니다. 위키에는 지역의 순서만 있어 값은 가정입니다.',
+    fields: [
+      ['east', '동부', '', 0], ['south', '남부', '', 0], ['north', '북부', '', 0], ['west', '서부', '', 0],
+      ['bounty', '현상범은 지역보다 +', '', 0], ['god', '무신', '', 0], ['dare', '떠나는 최소 승률', '%', 5, 95], ['trip', '유형별 플레이어가 떠나는 비율', '%', 0, 100],
+      ['yearly', '요정·엘프·마왕을 만나는 횟수(한 해)', '번', 0], ['hunt', '사냥 수입(지역마다 +)', 'G', 0], ['devil', '마왕이 올려 주는 양', '', 0], ['rich', '돈을 더 벌지 않는 소지금', 'G', 0],
+    ],
+  },
+  {
+    title: '수확제', note: '해마다 9월 끝에 대회 하나에 나갑니다. 점수는 무술이 전투력, 요리는 요리×감수성÷100, 댄스는 예술×매력÷100 + 장관 인맥, 예술제는 예술×감수성÷100이고, 0.7~1.3의 운을 곱해 기준을 넘으면 우승합니다.',
+    fields: [
+      ['fightLine', '무술대회 기준', '', 0], ['cookLine', '요리대회 기준', '', 0], ['danceLine', '댄스대회 기준', '', 0], ['artLine', '왕국 예술제 기준', '', 0],
+      ['fightRep', '무술 우승 평가 +', '', 0], ['cookRep', '요리 우승 가사평가 +', '', 0], ['danceRep', '댄스 우승 사교평가 +', '', 0], ['artRep', '예술제 우승 사교평가 +', '', 0],
+      ['grace', '우승할 때 기품 +', '', 0], ['prize', '요리·댄스·예술제 상금', 'G', 0],
+    ],
+  },
+];
 
 function CastleSettings({ config, update, result }: { config: Config; update: Update; result: Result | null }) {
   const { castle } = config;
@@ -151,7 +179,7 @@ function CastleSettings({ config, update, result }: { config: Config; update: Up
               <div className="fields">
                 {field('manners', '예의범절 ≥')}{field('per', `${from} ÷`, 1)}{field('once', '1회 최대')}{field('total', '누적 한도')}
               </div>
-              {perk && <p className="note perk">{perk} · 수확제를 다루지 않아 계산에는 넣지 않음</p>}
+              {perk && <p className="note perk">{perk}{name === '장관' ? ' · 이벤트를 켜면 댄스대회 점수에 더함' : ' · 계산에는 넣지 않음'}</p>}
             </div>
           );
         })}
@@ -207,6 +235,21 @@ export default function Settings({ config, update, result }: { config: Config; u
           </section>
         ))}
         {tab === '왕궁' && <CastleSettings config={config} update={update} result={result} />}
+        {tab === '이벤트' && worldGroups.map((g) => (
+          <section key={g.title}>
+            <h3>{g.title}</h3>
+            <p className="note">{g.note}</p>
+            <div className="rows">
+              {g.fields.map(([key, label, unit, min, max]) => (
+                <NumberField
+                  key={key} label={label} unit={unit} min={min} max={max}
+                  value={config.world[key]} base={defaultConfig.world[key]}
+                  onChange={(n) => update((d) => { d.world[key] = n; })}
+                />
+              ))}
+            </div>
+          </section>
+        ))}
         {tab === '규칙' && ruleGroups.map((g) => (
           <section key={g.title}>
             <h3>{g.title}</h3>

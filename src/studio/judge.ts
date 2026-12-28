@@ -83,7 +83,7 @@ function social(v: Record<string, number>, grade: Grade): string {
 }
 
 /** 끝까지 살아남은 경우의 엔딩 id */
-export function judge(s: FinalState, { jobScoreMin = 10, evenA = 381, evenB = 311, evenC = 211 } = {}): string {
+export function judge(s: FinalState, { jobScoreMin = 10, evenS = 421, evenA = 381, evenB = 311, evenC = 211 } = {}): string {
   const { v } = s;
   if (v.업보 >= 500 && v.전사평가 >= 300 && v.마법평가 >= 200) return 'K01';
   if ((v.도덕성 <= 0 && v.업보 >= 100) || (v.도덕성 < 30 && v.업보 >= 250)) return karma(s);
@@ -92,7 +92,7 @@ export function judge(s: FinalState, { jobScoreMin = 10, evenA = 381, evenB = 31
   const scores = [v.전사평가, v.마법평가, v.사교평가, v.가사평가];
   const top = Math.max(...scores);
   const grade = gradeOf(top);
-  if (top - Math.min(...scores) < 50) return even(s, top >= 421 ? 'S' : top >= evenA ? 'A' : top >= evenB ? 'B' : top >= evenC ? 'C' : 'D', jobScoreMin);
+  if (top - Math.min(...scores) < 50) return even(s, top >= evenS ? 'S' : top >= evenA ? 'A' : top >= evenB ? 'B' : top >= evenC ? 'C' : 'D', jobScoreMin);
   // 동점이면 전사 → 마법 → 사교 → 가사 순서(문서 1.4)
   return [() => fighter(v, grade), () => magic(v, grade), () => social(v, grade), () => 'H01'][scores.indexOf(top)]();
 }

@@ -35,9 +35,9 @@ const seekMean = (group: string) => (_: Result, s: Seek | null) => s && mean(gra
 
 export const goals: Goal[] = [
   {
-    key: 's', name: 'S등급 (행동만으로)', about: '용사·장군·여왕 등 S등급 7개를 노렸을 때 성공률의 평균. 이벤트·아이템이 있어야 열리도록 0이 목표다',
-    range: { min: 0, max: 0 }, near: 1, unit: '%', measure: seekMean('S'),
-    low: '', high: '규칙의 평가 상한을 420 이하로 낮춰 보세요.',
+    key: 's', name: 'S등급 성공률', about: '용사·장군·여왕 등 S등급 7개를 노렸을 때 성공률의 평균. A등급의 노력에 이벤트·아이템 보너스까지 있어야 닿는다',
+    range: { min: 1, max: 5 }, near: 2, unit: '%', measure: seekMean('S'),
+    low: '이벤트 탭의 평가 보너스 상한을 올려 보세요.', high: '이벤트 탭의 평가 보너스 상한을 낮추고, 규칙의 평가 상한은 420 이하로 두세요.',
   },
   {
     key: 'a', name: 'A등급 성공률', about: '근위대장·마법사범·박사 등 A등급 7개를 노렸을 때 성공률의 평균',

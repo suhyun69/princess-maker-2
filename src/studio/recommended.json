@@ -1,236 +1,236 @@
 {
   "actions": {
     "농장 근무": {
-      "effects": {
-        "체력": 7,
-        "근력": 8,
-        "기품": -2
-      },
       "stress": 7.5,
       "gold": 70,
-      "jobWeight": 1
+      "jobWeight": 1,
+      "effects": {
+        "체력": 7.4,
+        "근력": 8.4,
+        "기품": -2
+      }
     },
     "벌목 근무": {
-      "effects": {
-        "근력": 13.5,
-        "기품": -3
-      },
       "stress": 9,
       "gold": 90,
-      "jobWeight": 1
+      "jobWeight": 1,
+      "effects": {
+        "근력": 14,
+        "기품": -3
+      }
     },
     "탁아소 근무": {
-      "effects": {
-        "감수성": 9,
-        "매력": -2
-      },
       "stress": 7.5,
       "gold": 60,
-      "jobWeight": 1
+      "jobWeight": 1,
+      "effects": {
+        "감수성": 9.5,
+        "매력": -2
+      }
     },
     "교회 근무": {
-      "effects": {
-        "도덕성": 9,
-        "신앙심": 9,
-        "업보": -6
-      },
       "stress": 3.5,
       "gold": 25,
-      "jobWeight": 1
+      "jobWeight": 1,
+      "effects": {
+        "도덕성": 13,
+        "신앙심": 9.5,
+        "업보": -6
+      }
     },
     "여관 근무": {
-      "effects": {
-        "청소세탁": 3,
-        "전투기술": -1
-      },
       "stress": 6.5,
       "gold": 70,
-      "jobWeight": 1
+      "jobWeight": 1,
+      "effects": {
+        "청소세탁": 0.8,
+        "전투기술": -1
+      }
     },
     "식당 근무": {
-      "effects": {
-        "요리": 3,
-        "전투기술": -1
-      },
       "stress": 6.5,
       "gold": 70,
-      "jobWeight": 1
+      "jobWeight": 1,
+      "effects": {
+        "요리": 0.8,
+        "전투기술": -1
+      }
     },
     "미용실 근무": {
-      "effects": {
-        "감수성": 9,
-        "근력": -2
-      },
       "stress": 7.5,
       "gold": 80,
-      "jobWeight": 1
+      "jobWeight": 1,
+      "effects": {
+        "감수성": 9.5,
+        "근력": -2
+      }
     },
     "건축 근무": {
-      "effects": {
-        "체력": 9,
-        "매력": -3
-      },
       "stress": 9,
       "gold": 90,
-      "jobWeight": 1
+      "jobWeight": 1,
+      "effects": {
+        "체력": 9.5,
+        "매력": -3
+      }
     },
     "사냥 근무": {
+      "stress": 8.5,
+      "gold": 80,
+      "jobWeight": 1,
       "effects": {
-        "체력": 8,
-        "전투기술": 1,
+        "체력": 8.4,
+        "전투기술": 0.2,
         "업보": 3,
         "매력": -2
-      },
-      "stress": 8.5,
-      "gold": 80,
-      "jobWeight": 1
+      }
     },
     "묘지 근무": {
-      "effects": {
-        "감수성": 8,
-        "항마력": 2,
-        "매력": -2
-      },
       "stress": 8.5,
       "gold": 80,
-      "jobWeight": 1.4
+      "jobWeight": 1.4,
+      "effects": {
+        "감수성": 8.4,
+        "항마력": 2.3,
+        "매력": -2
+      }
     },
     "가정교사 근무": {
-      "effects": {
-        "도덕성": 13.5,
-        "매력": -2
-      },
       "stress": 9,
       "gold": 90,
-      "jobWeight": 2
+      "jobWeight": 2,
+      "effects": {
+        "도덕성": 20,
+        "매력": -2
+      }
     },
     "주점 근무": {
-      "effects": {
-        "요리": 1,
-        "화술": 2.5,
-        "지능": -3
-      },
       "stress": 9,
       "gold": 90,
-      "jobWeight": 1
+      "jobWeight": 1,
+      "effects": {
+        "요리": 0.3,
+        "화술": 1.8,
+        "지능": -3
+      }
     },
     "어둠의 주점 근무": {
+      "stress": 12,
+      "gold": 125,
+      "jobWeight": 1,
       "effects": {
         "업보": 4,
         "도덕성": -4
-      },
-      "stress": 12,
-      "gold": 125,
-      "jobWeight": 1
+      }
     },
     "밤의 전당 근무": {
+      "stress": 14,
+      "gold": 150,
+      "jobWeight": 1,
       "effects": {
         "업보": 5,
         "도덕성": -5
-      },
-      "stress": 14,
-      "gold": 150,
-      "jobWeight": 1
+      }
     },
     "집안일": {
-      "effects": {
-        "요리": 1,
-        "청소세탁": 1,
-        "성품": 2.5,
-        "감수성": -1
-      },
       "stress": 3.5,
-      "gold": 0
+      "gold": 0,
+      "effects": {
+        "요리": 0.2,
+        "청소세탁": 0.2,
+        "성품": 1,
+        "감수성": -1
+      }
     },
     "검술 교육": {
-      "effects": {
-        "전투기술": 2.5,
-        "공격력": 5
-      },
       "stress": 7.5,
-      "gold": -85
+      "gold": -85,
+      "effects": {
+        "전투기술": 0.5,
+        "공격력": 1.1
+      }
     },
     "격투술 교육": {
-      "effects": {
-        "전투기술": 2.5,
-        "방어력": 5
-      },
       "stress": 7.5,
-      "gold": -85
+      "gold": -85,
+      "effects": {
+        "전투기술": 0.5,
+        "방어력": 1.1
+      }
     },
     "전략 교육": {
-      "effects": {
-        "지능": 11.5,
-        "전투기술": 1.5,
-        "감수성": -2
-      },
       "stress": 0,
-      "gold": -105
+      "gold": -105,
+      "effects": {
+        "지능": 12.1,
+        "전투기술": 0.4,
+        "감수성": -2
+      }
     },
     "마법 교육": {
-      "effects": {
-        "마법기술": 4.5,
-        "마력": 5
-      },
       "stress": 7.5,
-      "gold": -115
+      "gold": -115,
+      "effects": {
+        "마법기술": 0.6,
+        "마력": 0.5
+      }
     },
     "신학 교육": {
-      "effects": {
-        "지능": 7,
-        "신앙심": 9,
-        "항마력": 4.5
-      },
       "stress": 4.5,
-      "gold": -85
+      "gold": -85,
+      "effects": {
+        "지능": 7.4,
+        "신앙심": 9.5,
+        "항마력": 4.8
+      }
     },
     "자연과학 교육": {
+      "stress": 0,
+      "gold": -105,
       "effects": {
-        "지능": 17,
+        "지능": 17.9,
         "신앙심": -3,
         "항마력": -1
-      },
-      "stress": 0,
-      "gold": -105
+      }
     },
     "시문학 교육": {
-      "effects": {
-        "지능": 9,
-        "감수성": 11.5,
-        "예술": 2
-      },
       "stress": 6.5,
-      "gold": -85
+      "gold": -85,
+      "effects": {
+        "지능": 9.5,
+        "감수성": 12.1,
+        "예술": 0.4
+      }
     },
     "예법 교육": {
-      "effects": {
-        "기품": 19,
-        "예의범절": 5.5
-      },
       "stress": 7.5,
-      "gold": -105
+      "gold": -105,
+      "effects": {
+        "기품": 26,
+        "예의범절": 1.8
+      }
     },
     "미술 교육": {
-      "effects": {
-        "예술": 6.5,
-        "감수성": 11.5
-      },
       "stress": 6.5,
-      "gold": -115
+      "gold": -115,
+      "effects": {
+        "예술": 1.4,
+        "감수성": 12.1
+      }
     },
     "무용 교육": {
-      "effects": {
-        "예술": 4.5,
-        "체력": 5.5,
-        "매력": 17
-      },
       "stress": 7.5,
-      "gold": -115
+      "gold": -115,
+      "effects": {
+        "예술": 0.9,
+        "체력": 5.8,
+        "매력": 17.9
+      }
     },
     "휴식·바캉스": {
-      "effects": {},
       "stress": -35,
-      "gold": -20
+      "gold": -20,
+      "effects": {}
     }
   },
   "start": {
@@ -262,14 +262,18 @@
     "actionsPerMonth": 3,
     "startGold": 500,
     "growth": 1,
-    "slowdown": 1.2,
+    "slowdown": 0.5,
     "basicMax": 999,
     "skillMax": 100,
     "reputationRate": 1.4,
     "reputationCap": 420,
-    "talentSpread": 55,
-    "stressFrom": 22,
-    "stressPenalty": 0.8,
+    "evenS": 224,
+    "evenA": 217,
+    "evenB": 185,
+    "evenC": 154,
+    "talentSpread": 50,
+    "stressFrom": 21,
+    "stressPenalty": 0.9,
     "minSuccess": 10,
     "sickFrom": 1,
     "sickPenalty": 20,
@@ -277,12 +281,14 @@
     "deathChance": 2,
     "badFrom": 30,
     "badPenalty": 20,
-    "jobScoreMin": 20,
-    "evenA": 260,
-    "evenB": 245,
-    "evenC": 190
+    "jobScoreMin": 19
   },
   "players": {
+    "focus": 10,
+    "variety": 0.8,
+    "restAt": 50,
+    "restSpread": 20,
+    "slip": 20,
     "shares": {
       "random": 1,
       "balance": 1,
@@ -293,11 +299,98 @@
       "art": 1,
       "job": 1,
       "karma": 1
+    }
+  },
+  "castle": {
+    "visits": 1,
+    "people": {
+      "문지기": {
+        "manners": 10,
+        "per": 5,
+        "once": 15,
+        "total": 30
+      },
+      "근위기사": {
+        "manners": 30,
+        "per": 8,
+        "once": 25,
+        "total": 50
+      },
+      "장군": {
+        "manners": 50,
+        "per": 5,
+        "once": 50,
+        "total": 100
+      },
+      "장관": {
+        "manners": 70,
+        "per": 10,
+        "once": 60,
+        "total": 120
+      },
+      "주교": {
+        "manners": 80,
+        "per": 10,
+        "once": 60,
+        "total": 120
+      },
+      "귀비": {
+        "manners": 85,
+        "per": 10,
+        "once": 10,
+        "total": 120
+      },
+      "왕비": {
+        "manners": 90,
+        "per": 10,
+        "once": 10,
+        "total": 160
+      },
+      "국왕": {
+        "manners": 95,
+        "per": 10,
+        "once": 99,
+        "total": 290
+      }
     },
-    "focus": 10,
-    "variety": 0.8,
-    "restAt": 50,
-    "restSpread": 20,
-    "slip": 20
+    "jester": {
+      "speech": 40,
+      "sense": 15,
+      "social": 15,
+      "harpAt": 14
+    },
+    "prince": {
+      "bond": 12
+    }
+  },
+  "world": {
+    "use": 1,
+    "bonusCap": 67,
+    "stack": 1,
+    "reserve": 200,
+    "rich": 3000,
+    "trip": 8,
+    "dare": 40,
+    "yearly": 1,
+    "discount": 5,
+    "grant": 500,
+    "grace": 15,
+    "east": 80,
+    "south": 140,
+    "north": 210,
+    "west": 280,
+    "bounty": 40,
+    "god": 380,
+    "hunt": 60,
+    "devil": 25,
+    "fightLine": 260,
+    "cookLine": 250,
+    "danceLine": 80,
+    "artLine": 70,
+    "prize": 1000,
+    "fightRep": 20,
+    "cookRep": 40,
+    "danceRep": 40,
+    "artRep": 30
   }
 }

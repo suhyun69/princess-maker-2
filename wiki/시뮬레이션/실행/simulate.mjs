@@ -1,4 +1,5 @@
 // 위키만으로 밸런싱 스튜디오의 시뮬레이션을 돌린다. src 폴더의 코드는 쓰지 않는다.
+// 아이템과 이벤트의 계산은 world.mjs에 있고, 스튜디오도 그 파일을 함께 쓴다.
 // 수치와 목표는 '수치' 폴더와 '엔딩별 목표' 문서의 표에서 읽고, 계산 순서는 '규칙' 폴더의 문서를 따른다.
 //
 //   node wiki/시뮬레이션/실행/simulate.mjs [--config 실험값] [--base 기본값] [--runs 3000] [--seed 1] [--seek 60]
@@ -8,6 +9,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { CONTESTS, createWorld } from './world.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -64,6 +66,8 @@ const at = Object.fromEntries(quantities.map((q, i) => [q, i]));
 const REP = statNames.length;
 const { 스트레스: STRESS, 체력: HEALTH, 도덕성: MORALITY, 신앙심: FAITH, 예의범절: MANNERS, 화술: SPEECH, 감수성: SENSE, 예술: ART } = at;
 const SOCIAL = reputations.indexOf('사교평가');
+/** 능력치 위치 → 그 기술이 속한 평가의 순번. 기술이 아니면 -1 */
+const fieldOf = statNames.map((s) => skillRows.findIndex((r) => r.skills.includes(s)));
 const JESTER = courtiers.length;
 const PRINCE = JESTER + 1;
 const meetable = [...courtiers.map((c) => c.name), '어릿광대', '청년무관'];
@@ -111,6 +115,7 @@ export function readConfig(column) {
   return {
     actions, start, startSpread: pick(spread, '시작값 개인차'), rules, people,
     visits: Math.round(people['왕궁 대화']['한 달에 만나는 사람']),
+    world: keyed('수치/이벤트 수치'),
     habits: keyed('수치/플레이어 수치'),
     types: tableOf('수치/플레이어 수치', '유형 비중').map((r) => ({
       name: r.유형, targets: r['올리려는 것'] === '-' ? null : listOf(r['올리려는 것']), share: pick(r, `플레이어 수치 ${r.유형}`),
@@ -145,12 +150,14 @@ function prepare(config) {
       jobWeight: a.jobWeight ?? 0,
     };
   };
+  const max = statNames.map((s) => (skills.includes(s) ? rules.skillMax : rules.basicMax));
   return {
     config,
     moves: Object.keys(config.actions).filter((n) => n !== REST).map(move),
     rest: move(REST),
-    max: statNames.map((s) => (skills.includes(s) ? rules.skillMax : rules.basicMax)),
-    fieldOf: statNames.map((s) => skillRows.findIndex((r) => r.skills.includes(s))),
+    max,
+    fieldOf,
+    world: createWorld({ at, REP, fieldOf, max, basicMax: rules.basicMax, rate: rules.reputationRate, cap: rules.reputationCap, set: { ...config.world, months: fixed['진행하는 달'] } }),
     people: courtiers.map(({ name, from }) => {
       const p = config.people[name];
       return { from: at[from], manners: p['예의범절 조건'], per: p['나누는 수'], once: p['1회 최대'], total: p['누적 한도'] };
@@ -159,13 +166,13 @@ function prepare(config) {
   };
 }
 
-/** 행동의 효과를 받은 뒤의 값 */
+/** 행동의 효과를 받은 뒤의 값. 아이템과 이벤트를 뺀, 스스로 기른 값이다. */
 function after(c, p, i, amount) {
   const { slowdown } = c.config.rules;
   const field = c.fieldOf[i];
   let gain = amount;
-  if (amount > 0 && field >= 0) gain *= p.talent[field] * (slowdown ? Math.max(0, 1 - p.v[i] / c.max[i]) ** slowdown : 1);
-  return Math.min(c.max[i], Math.max(0, p.v[i] + gain));
+  if (amount > 0 && field >= 0) gain *= p.talent[field] * (slowdown ? Math.max(0, 1 - p.own[i] / c.max[i]) ** slowdown : 1);
+  return Math.min(c.max[i], Math.max(0, p.own[i] + gain));
 }
 
 // ───────── 왕궁 (규칙/왕궁 계산) ─────────
@@ -193,45 +200,47 @@ function meetForTies(c, p) {
 
 // ───────── 한 판 (규칙/한 판의 진행) ─────────
 
-/** decide는 시작 상태를 보고 {choose, meet}를 돌려준다. choose는 행동 순번(쉬려면 -1), meet는 인물 순번(안 가면 -1)이다. */
+/** decide는 시작 상태를 보고 {choose, meet, value}를 돌려준다. choose는 행동 순번(쉬려면 -1, 떠나려면 무사수행의 목적), meet는 인물 순번(안 가면 -1), value는 달라지는 양의 목록이 얼마나 좋은지다. */
 function play(c, rand, decide, watch = {}) {
-  const { config, moves, rest, max } = c;
+  const { config, moves, rest, max, world } = c;
   const { rules, habits } = config;
   const v = new Float64Array(quantities.length);
   const p = {
     v, rand, gold: rules.startGold, jobScores: {}, counts: moves.map(() => 0), january: false, seen: new Set(),
     talent: reputations.map(() => 1 + ((rand() * 2 - 1) * rules.talentSpread) / 100),
-    met: meetable.map(() => 0), ties: courtiers.map(() => 0), bonus: reputations.map(() => 0),
+    met: meetable.map(() => 0), ties: courtiers.map(() => 0),
   };
+  world.init(p);
+  p.tiesTotal = () => tiesOf(p);
+  const { own } = p;
   const blood = bloodTypes[Math.floor(rand() * bloodTypes.length)];
   statNames.forEach((s, i) => {
     const spread = s === '업보' || s === '스트레스' ? 0 : config.startSpread;
-    v[i] = Math.min(max[i], Math.max(0, config.start[s] + (rand() * 2 - 1) * spread));
+    own[i] = Math.min(max[i], Math.max(0, config.start[s] + (rand() * 2 - 1) * spread));
   });
-  const rate = () => {
-    v.fill(0, REP);
-    for (let i = 0; i < REP; i++) if (c.fieldOf[i] >= 0) v[REP + c.fieldOf[i]] += v[i] * rules.reputationRate;
-    for (let i = REP; i < v.length; i++) v[i] = Math.max(0, Math.min(v[i], rules.reputationCap) + p.bonus[i - REP]);
-  };
-  const add = (i, amount) => { v[i] = Math.min(max[i], Math.max(0, v[i] + amount)); };
-  const apply = (m) => m.at.forEach((i, k) => { v[i] = after(c, p, i, m.by[k]); });
+  const rate = () => world.refresh(p);
+  const add = (i, amount) => { own[i] = Math.min(max[i], Math.max(0, own[i] + amount)); };
+  const apply = (m) => m.at.forEach((i, k) => { own[i] = after(c, p, i, m.by[k]); });
   const visit = (i) => {
     if (i < JESTER) p.ties[i] += tieGain(c, p, i);
     if (i === JESTER) {
       add(SENSE, c.jester['감수성 증가']);
-      p.bonus[SOCIAL] -= Math.min(c.jester['사교평가 감소'], v[REP + SOCIAL]);
+      p.minus[SOCIAL] += Math.min(c.jester['사교평가 감소'], v[REP + SOCIAL]);
       rate();
     }
     p.met[i]++;
+    if (world.on && i === JESTER && p.met[i] === c.jester['하프까지 만남']) world.gain(p, '왕가의 하프');
     p.seen.add(i);
   };
 
   rate();
-  const { choose, meet } = decide(p);
+  const { choose, meet, value } = decide(p);
+  const count = (name) => p.counts[moves.findIndex((m) => m.name === name)] ?? 0;
   const restAt = habits.restAt + (rand() * 2 - 1) * habits.restSpread;
   watch.month?.(0, p, false, false);
 
   for (let month = 1; month <= fixed['진행하는 달']; month++) {
+    world.begin(p, month, value, count('검술 교육') + count('격투술 교육'));
     const sick = v[STRESS] - v[HEALTH] >= rules.sickFrom;
     const bad = v[STRESS] - Math.max(v[MORALITY], v[FAITH]) >= rules.badFrom;
     p.january = month % fixed['한 해의 달 수'] === fixed['1월의 위치'];
@@ -243,10 +252,16 @@ function play(c, rand, decide, watch = {}) {
     }
     for (let slot = 0; slot < rules.actionsPerMonth; slot++) {
       const pick = v[STRESS] >= restAt ? -1 : choose(p);
+      if (typeof pick !== 'number') {
+        const win = world.travel(p, pick);
+        watch.trip?.(pick, win);
+        continue;
+      }
       if (pick < 0) {
         p.gold = Math.max(0, p.gold + rest.gold);
         add(STRESS, rest.stress);
         apply(rest);
+        world.rest(p);
         rate();
         watch.move?.(rest, true);
         continue;
@@ -256,17 +271,19 @@ function play(c, rand, decide, watch = {}) {
       if (sick) chance -= rules.sickPenalty;
       if (bad && m.job) chance -= rules.badPenalty;
       const win = rand() * 100 < Math.max(rules.minSuccess, chance);
-      if (win || m.gold < 0) p.gold += m.gold;
+      if (win || m.gold < 0) p.gold += costOf(c, p, m);
       if (win) {
         p.counts[pick]++;
         if (m.job) p.jobScores[m.job] = (p.jobScores[m.job] ?? 0) + m.jobWeight;
         apply(m);
-        rate();
       }
       add(STRESS, m.stress);
+      rate();
       watch.move?.(m, win);
     }
     for (const [stat, n] of blood) add(at[stat], n);
+    rate();
+    world.end(p, value, count('미술 교육'));
     if (rand() * 100 < rules.deathChance && v[STRESS] - v[HEALTH] >= rules.deathFrom) return { ending: 'X01', p };
     watch.month?.(month, p, sick, bad);
   }
@@ -300,7 +317,7 @@ function judge(c, p) {
   const scores = reputations.map((r) => s[r]);
   const top = Math.max(...scores);
   if (top - Math.min(...scores) < 50) {
-    const grade = top >= 421 ? 'S' : top >= rules.evenA ? 'A' : top >= rules.evenB ? 'B' : top >= rules.evenC ? 'C' : 'D';
+    const grade = top >= rules.evenS ? 'S' : top >= rules.evenA ? 'A' : top >= rules.evenB ? 'B' : top >= rules.evenC ? 'C' : 'D';
     if (grade === 'S') return s.기품 >= 800 ? 'M01' : 'M02';
     if (grade === 'A' || grade === 'B') {
       const k = s.지능 >= s.도덕성 && s.지능 >= s.신앙심 ? 0 : s.도덕성 >= s.신앙심 ? 1 : 2;
@@ -337,9 +354,13 @@ function judge(c, p) {
 
 // ───────── 플레이어 유형 (규칙/플레이어 유형) ─────────
 
+const tiesOf = (p) => Math.min(fixed['인맥 최대'], p.ties.reduce((a, b) => a + b, fixed['인맥 시작값']));
+/** 교육비에는 인맥 할인을 적용한다. */
+const costOf = (c, p, m) => (m.gold < 0 ? m.gold * c.world.discount(p) : m.gold);
+
 /** 살 수 있는 행동 가운데 가중치대로 하나를 뽑는다. 없으면 -1 */
-function pickWeighted(p, moves, weight) {
-  const weights = moves.map((m, i) => (p.gold + Math.min(0, m.gold) < 0 ? 0 : weight(i)));
+function pickWeighted(c, p, weight) {
+  const weights = c.moves.map((m, i) => (p.gold + Math.min(0, costOf(c, p, m)) < 0 ? 0 : weight(i)));
   const total = weights.reduce((a, b) => a + b, 0);
   let roll = p.rand() * total;
   if (total === 0) return -1;
@@ -354,6 +375,27 @@ const endingRows = tableOf('규칙/엔딩별 목표', '엔딩 목록').map((r) =
 const groups = [...new Set(endingRows.map((e) => e.group))];
 const groupOf = Object.fromEntries(endingRows.map((e) => [e.id, e.group]));
 
+/** 가장 낮은 평가의 순번 */
+function lowest(p) {
+  let low = 0;
+  for (let r = 1; r < reputations.length; r++) if (p.v[REP + r] < p.v[REP + low]) low = r;
+  return low;
+}
+/** 유형별 플레이어가 i번째 값이 n만큼 달라지는 것을 얼마나 반기는지 */
+function wantOf(p, type, low, targets, i, n) {
+  if (i === STRESS) return -n / 40;
+  if (i >= REP) {
+    if (type === '균형') return i - REP === low ? n / 5 : 0;
+    return targets.some((t) => fieldOf[t] === i - REP && t !== ART) ? n / 5 : 0;
+  }
+  if (type === '일탈') return i === at.업보 ? n / 5 : i === MORALITY ? -n / 10 : n / 60;
+  if (i === at.업보) return -n / 10;
+  if (i === MORALITY) return n < 0 && p.v[i] + n < 40 ? -5 : n / 30;
+  if (targets.includes(i)) return n / 4;
+  if (i === ART && n > 0 && type !== '예술' && type !== '무작위' && p.v[i] + n > Math.max(0, ...skills.filter((s) => s !== '예술').map((s) => p.v[at[s]]))) return -5;
+  return n / 60;
+}
+
 export function simulate(config, runs, seed) {
   const c = prepare(config);
   const { moves, jester } = c;
@@ -366,6 +408,7 @@ export function simulate(config, runs, seed) {
   const out = {
     runs, endings: {}, byType: {}, typeRuns: {}, sick: 0, bad: 0, months: 0, harp: 0, bond: 0,
     people: Object.fromEntries(meetable.map((n) => [n, { visits: 0, ties: 0, met: 0, full: 0 }])),
+    world: { trips: 0, kinds: {}, contests: Object.fromEntries(CONTESTS.map((n) => [n, 0])), items: {} },
     actions: Object.fromEntries(Object.keys(config.actions).map((n) => [n, { tries: 0, wins: 0 }])),
     monthly: Array.from({ length: months + 1 }, () => ({ rep: reputations.map(() => 0), ties: 0, stress: 0, health: 0, alive: 0 })),
   };
@@ -377,12 +420,24 @@ export function simulate(config, runs, seed) {
     const { ending, p: end } = play(c, randomOf(seed, run), (p) => {
       const taste = moves.map(() => Math.exp((p.rand() + p.rand() + p.rand() - 1.5) * 2 * habits.variety));
       const ownJob = jobs[Math.floor(p.rand() * jobs.length)];
+      const targets = (type.targets ?? []).map((s) => at[s]);
+      const value = (list) => {
+        const low = type.name === '균형' ? lowest(p) : -1;
+        let sum = 0;
+        for (const [i, n] of list) sum += wantOf(p, type.name, low, targets, i, n);
+        return sum;
+      };
       return {
+        value,
         choose: () => {
-          let low = 0;
-          for (let r = 1; r < reputations.length; r++) if (p.v[REP + r] < p.v[REP + low]) low = r;
+          if (c.world.on && p.rand() * 100 < config.world.trip) {
+            const aimless = type.name === '무작위' || type.name === '한 직업';
+            const [trip, worth] = aimless ? [c.world.anyTrip(p, value), 1] : c.world.bestTrip(p, value);
+            if (trip && worth > 0) return trip;
+          }
+          const low = lowest(p);
           const goal = type.name === '균형' ? fieldGoals[low] : goals[type.name];
-          return pickWeighted(p, moves, (i) => taste[i] * ((type.name === '한 직업' ? i === ownJob : goal?.[i]) ? habits.focus : 1));
+          return pickWeighted(c, p, (i) => taste[i] * ((type.name === '한 직업' ? i === ownJob : goal?.[i]) ? habits.focus : 1));
         },
         meet: () => {
           if (type.name === '무작위') {
@@ -394,11 +449,12 @@ export function simulate(config, runs, seed) {
         },
       };
     }, {
+      trip: (trip, win) => { const k = (out.world.kinds[trip.kind] ??= { tries: 0, wins: 0 }); k.tries++; if (win) k.wins++; },
       move: (m, win) => { const a = out.actions[m.name]; a.tries++; if (win) a.wins++; },
       month: (n, p, sick, bad) => {
         const m = out.monthly[n];
         reputations.forEach((_, i) => { m.rep[i] += p.v[REP + i]; });
-        m.ties += Math.min(fixed['인맥 최대'], p.ties.reduce((a, b) => a + b, fixed['인맥 시작값']));
+        m.ties += tiesOf(p);
         m.stress += p.v[STRESS];
         m.health += p.v[HEALTH];
         m.alive++;
@@ -417,6 +473,9 @@ export function simulate(config, runs, seed) {
     });
     if (end.met[JESTER] >= jester['하프까지 만남']) out.harp++;
     if (end.met[PRINCE] * config.people.청년무관['왕자와의 관계 증가'] >= fixed['프린세스 기준']) out.bond++;
+    out.world.trips += end.trips;
+    CONTESTS.forEach((name, i) => { out.world.contests[name] += end.wins[i]; });
+    for (const name in end.items) out.world.items[name] = (out.world.items[name] ?? 0) + 1;
     out.endings[ending] = (out.endings[ending] ?? 0) + 1;
     out.typeRuns[type.name] = (out.typeRuns[type.name] ?? 0) + 1;
     const own = (out.byType[type.name] ??= {});
@@ -473,9 +532,9 @@ const bases = {
   },
   만능: (v, r, rules, grade) => {
     bases.일반(v, r);
-    const floor = { S: 421, A: rules.evenA, B: rules.evenB, C: rules.evenC, D: 0 };
+    const floor = { S: rules.evenS, A: rules.evenA, B: rules.evenB, C: rules.evenC, D: 0 };
     const from = floor[grade];
-    const to = Math.min(...Object.values(floor).filter((n) => n > from)) - 1;
+    const to = Math.min(...Object.values(floor).filter((n) => n > from), Infinity) - 1;
     let top = REP;
     for (let i = REP + 1; i < v.length; i++) if (v[i] > v[top]) top = i;
     const target = Math.max(from + MARGIN, v[top]);
@@ -506,7 +565,7 @@ export const seekable = Object.keys(plans);
 
 export function seek(config, runs, seed, ids = seekable, onEnd) {
   const c = prepare(config);
-  const { moves, fieldOf, jester } = c;
+  const { moves, jester } = c;
   const { rules, habits } = config;
   const gain = new Float64Array(quantities.length);
   let touched = [];
@@ -515,7 +574,7 @@ export function seek(config, runs, seed, ids = seekable, onEnd) {
     for (const q of touched) gain[q] = 0;
     touched = [];
     moves[i].at.forEach((q, k) => {
-      const n = p ? after(c, p, q, moves[i].by[k]) - p.v[q] : moves[i].by[k];
+      const n = p ? after(c, p, q, moves[i].by[k]) - p.own[q] : moves[i].by[k];
       gain[q] = n;
       touched.push(q);
       if (fieldOf[q] < 0) return;
@@ -530,12 +589,27 @@ export function seek(config, runs, seed, ids = seekable, onEnd) {
   const byName = Object.fromEntries(moves.map((m, i) => [m.name, i]));
 
   let range;
+  let aimed = [];
+  /** 능력치가 그대로면 범위도 그대로다. */
   const aim = (id, p) => {
+    if (aimed[0] === id && aimed[1] === p && aimed[2] === p.stamp) return;
+    aimed = [id, p, p.stamp];
     range = { lo: new Float64Array(quantities.length), hi: new Float64Array(quantities.length).fill(Infinity) };
     plans[id](p.v, range, rules);
   };
   const outside = (q, x) => Math.max(0, range.lo[q] - x, x - range.hi[q]);
   const closer = (q, from, to) => (outside(q, from) - outside(q, to)) * unit[q];
+
+  /** 아이템이나 이벤트로 달라지는 양이 목표에 얼마나 다가가는지 */
+  const valueOf = (id, p) => (list) => {
+    aim(id, p);
+    let sum = 0;
+    for (const [q, n] of list) {
+      sum += closer(q, p.v[q], p.v[q] + n);
+      if (q === ART && n > 0 && p.v[ART] + n > range.hi[ART]) sum -= 50;
+    }
+    return sum;
+  };
 
   const jobValue = (p, i) => {
     const { job, jobWeight } = moves[i];
@@ -570,11 +644,13 @@ export function seek(config, runs, seed, ids = seekable, onEnd) {
     const slip = p.rand() * 100 < habits.slip;
     aim(id, p);
     const values = moves.map((_, i) => value(p, i));
-    const affordable = (i) => p.gold + Math.min(0, moves[i].gold) >= 0;
+    const affordable = (i) => p.gold + Math.min(0, costOf(c, p, moves[i])) >= 0;
     let top = -1;
     values.forEach((n, i) => { if (n > 1e-9 && (top < 0 || n > values[top])) top = i; });
+    const [trip, worth] = c.world.bestTrip(p, valueOf(id, p));
+    if (trip && !slip && worth > 1e-9 && (top < 0 || worth > values[top])) return trip;
     if (top < 0) return -1;
-    if (slip) return pickWeighted(p, moves, () => 1);
+    if (slip) return pickWeighted(c, p, () => 1);
     if (affordable(top)) return top;
     let earn = -1;
     let most = -Infinity;
@@ -588,14 +664,14 @@ export function seek(config, runs, seed, ids = seekable, onEnd) {
   const meet = (id, p) => {
     if (!canMeet(c, p, JESTER)) return meetForTies(c, p);
     aim(id, p);
-    const wanted = range.harp ? p.met[JESTER] < jester['하프까지 만남'] : jesterValue(p) > 1e-9;
+    const wanted = range.harp ? p.met[JESTER] < jester['하프까지 만남'] : p.met[JESTER] < jester['하프까지 만남'] - 1 && jesterValue(p) > 1e-9;
     return wanted ? JESTER : meetForTies(c, p);
   };
 
   return Object.fromEntries(ids.map((id) => {
     let wins = 0;
     for (let run = 0; run < runs; run++) {
-      const { ending } = play(c, randomOf(seed, run), (p) => ({ choose: () => choose(id, p), meet: () => meet(id, p) }));
+      const { ending } = play(c, randomOf(seed, run), (p) => ({ choose: () => choose(id, p), meet: () => meet(id, p), value: valueOf(id, p) }));
       if (ending === id) wins++;
       onEnd?.(id, run, ending);
     }
@@ -616,7 +692,7 @@ export function measures(r, s) {
   const acts = Object.entries(r.actions).filter(([n]) => n !== REST).map(([, a]) => a);
   const tries = acts.reduce((n, a) => n + a.tries, 0);
   return {
-    'S등급 (행동만으로)': seekMean('S'), 'A등급 성공률': seekMean('A'), 'B등급 성공률': seekMean('B'),
+    'S등급 성공률': seekMean('S'), 'A등급 성공률': seekMean('A'), 'B등급 성공률': seekMean('B'),
     'C등급 성공률': seekMean('C'), 'D등급 성공률': seekMean('D'),
     '노려도 안 되는 엔딩': s && Object.entries(s).filter(([id, n]) => n < 0.03 && !idsOfGrade('S').includes(id)).length,
     '노린 대로 되는 정도': fit.length ? mean(fit.map(([t, gs]) => gs.reduce((n, g) => n + (r.byType[t][g] ?? 0), 0) / r.typeRuns[t])) * 100 : null,
@@ -686,6 +762,12 @@ function report({ now, base, nowSeek, baseSeek, config, baseName, seed, seekRuns
       return [`[[${n} (왕궁 인물)]]`, pct(x.met / now.runs), each(x.visits, now), ...(i < JESTER ? [each(x.ties, now), each(y.ties, base), pct(x.full / now.runs)] : ['-', '-', '-'])];
     })),
     `- [[왕가의 하프]]를 얻은 플레이어: ${pct(now.harp / now.runs)} (기준 ${pct(base.harp / base.runs)})\n- [[왕자와의 관계]] ${fixed['프린세스 기준']} 이상: ${pct(now.bond / now.runs)} (기준 ${pct(base.bond / base.runs)})`,
+    '## 아이템과 이벤트', `플레이어 한 명당 평균이다. [[무사수행]]은 ${each(now.world.trips, now)}번(기준 ${each(base.world.trips, base)}번) 떠났다.`,
+    table(['무사수행·수확제', '횟수', '성공'], [
+      ...Object.entries(now.world.kinds).sort((x, y) => y[1].tries - x[1].tries).map(([n, k]) => [n, (k.tries / now.runs).toFixed(2), pct(k.wins / k.tries)]),
+      ...Object.entries(now.world.contests).map(([n, k]) => [`${n} 우승`, (k / now.runs).toFixed(2), '–']),
+    ]),
+    `끝까지 가진 비율: ${Object.entries(now.world.items).sort((x, y) => y[1] - x[1]).slice(0, 16).map(([n, k]) => `[[${n}]] ${Math.round((k / now.runs) * 100)}%`).join(' · ')}`,
     '## 엔딩별 비율', "'노리면'은 그 엔딩만 노리는 플레이어의 성공률이다.",
     table(['계열', '엔딩', '지금', '기준', '노리면', '노리면(기준)'], endingRows.map((e) => {
       const of = (s) => (s && e.id in s ? `${Math.round(s[e.id] * 100)}%` : '–');

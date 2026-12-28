@@ -6,7 +6,8 @@ import { allReputations } from './config';
 import { jobOrder } from './judge';
 import { endingGroups } from '../endings';
 import { reputationSkills } from '../stats';
-import { after, canMeet, compile, indexOf, JESTER, meetForTies, pickWeighted, play, quantities, REPUTATION_AT, seeded, type Play } from './simulate';
+import type { Value } from '../../wiki/시뮬레이션/실행/world.mjs';
+import { after, canMeet, compile, costOf, indexOf, JESTER, meetForTies, pickWeighted, play, quantities, REPUTATION_AT, seeded, type Play } from './simulate';
 
 export const seekable = endingGroups.flatMap((g) => g.endings.map((e) => e.id)).filter((id) => id !== 'X01');
 
@@ -28,7 +29,7 @@ const gradeRange: Record<string, [number, number]> = {
 };
 const MARGIN = 5;
 
-type Plan = (v: Float64Array, r: Range, rules: Pick<Rules, 'evenA' | 'evenB' | 'evenC'>) => void;
+type Plan = (v: Float64Array, r: Range, rules: Pick<Rules, 'evenS' | 'evenA' | 'evenB' | 'evenC'>) => void;
 const lo = (r: Range, q: string, n: number) => { r.lo[indexOf[q]] = n; };
 const hi = (r: Range, q: string, n: number) => { r.hi[indexOf[q]] = n; };
 const get = (v: Float64Array, q: string) => v[indexOf[q]];
@@ -64,11 +65,11 @@ const lead = (reputation: string, grade: string | null, more: Plan = () => {}): 
   more(v, r, rules);
 };
 const even = (grade: string, more: Plan = () => {}): Plan => (v, r, rules) => {
-  const { evenA, evenB, evenC } = rules;
+  const { evenS, evenA, evenB, evenC } = rules;
   ordinary(v, r, rules);
-  const floor: Record<string, number> = { S: 421, A: evenA, B: evenB, C: evenC, D: 0 };
+  const floor: Record<string, number> = { S: evenS, A: evenA, B: evenB, C: evenC, D: 0 };
   const from = floor[grade];
-  const to = Math.min(...Object.values(floor).filter((n) => n > from)) - 1;
+  const to = Math.min(...Object.values(floor).filter((n) => n > from), Infinity) - 1;
   let top = REPUTATION_AT;
   for (let i = REPUTATION_AT + 1; i < v.length; i++) if (v[i] > v[top]) top = i;
   const target = Math.max(from + MARGIN, v[top]);
@@ -164,7 +165,7 @@ export function seek(
     const m = moves[i];
     for (let k = 0; k < m.at.length; k++) {
       const q = m.at[k];
-      const n = p ? after(c, p, q, m.by[k]) - p.v[q] : m.by[k];
+      const n = p ? after(c, p, q, m.by[k]) - p.own[q] : m.by[k];
       gain[q] = n;
       touched.push(q);
       if (reputationOf[q] >= 0) {
@@ -194,7 +195,11 @@ export function seek(
     return score + jobWeight >= Math.max(own, rules.jobScoreMin) ? -1 : 0;
   };
 
+  // 능력치가 그대로면 범위도 그대로다.
+  let aimed: [string, Play | null, number] = ['', null, -1];
   const aim = (id: string, p: Play) => {
+    if (aimed[0] === id && aimed[1] === p && aimed[2] === p.stamp) return;
+    aimed = [id, p, p.stamp];
     range.lo.fill(0);
     range.hi.fill(Infinity);
     range.job = undefined;
@@ -210,14 +215,26 @@ export function seek(
     (outside(SENSE, p.v[SENSE]) - outside(SENSE, p.v[SENSE] + jester.sense)) * unit[SENSE]
     + (outside(SOCIAL, p.v[SOCIAL]) - outside(SOCIAL, Math.max(0, p.v[SOCIAL] - jester.social))) * unit[SOCIAL];
 
+  /** 아이템이나 이벤트로 달라지는 양이 목표에 얼마나 다가가는지. 행동과 같은 단위(행동 몇 번어치)로 잰다. */
+  const valueOf = (id: string, p: Play): Value => (list) => {
+    aim(id, p);
+    let sum = 0;
+    for (const [q, n] of list) {
+      sum += (outside(q, p.v[q]) - outside(q, p.v[q] + n)) * unit[q];
+      // 명장의 붓처럼 한 번에 크게 오르는 것은, 예술 계열로 빠지게 만들면 받지 않는다.
+      if (q === ART && n > 0 && p.v[ART] + n > range.hi[ART]) sum -= 50;
+    }
+    return sum;
+  };
+
   const out: Record<string, number> = {};
   for (const id of ids) {
     let wins = 0;
     for (let run = 0; run < runs; run++) {
-      const { ending } = play(c, seeded(seed, run), (p) => ({ meet: () => {
+      const { ending } = play(c, seeded(seed, run), (p) => ({ value: valueOf(id, p), meet: () => {
         if (!canMeet(c, p, JESTER)) return meetForTies(c, p);
         aim(id, p);
-        const wanted = range.harp ? p.met[JESTER] < jester.harpAt : jesterValue(p) > 1e-9;
+        const wanted = range.harp ? p.met[JESTER] < jester.harpAt : p.met[JESTER] < jester.harpAt - 1 && jesterValue(p) > 1e-9;
         return wanted ? JESTER : meetForTies(c, p);
       }, choose: () => {
         const slip = p.rand() * 100 < players.slip;
@@ -235,12 +252,14 @@ export function seek(
           return sum;
         };
         const values = moves.map((_, i) => value(i));
-        const affordable = (i: number) => p.gold + Math.min(0, moves[i].gold) >= 0;
+        const affordable = (i: number) => p.gold + Math.min(0, costOf(c, p, moves[i])) >= 0;
         let top = -1;
         for (let i = 0; i < moves.length; i++) if (values[i] > 1e-9 && (top < 0 || values[i] > values[top])) top = i;
         // 조건을 다 채웠으면 쉬면서 유지한다.
+        const [trip, worth] = c.world.bestTrip(p, valueOf(id, p));
+        if (trip && !slip && worth > 1e-9 && (top < 0 || worth > values[top])) return trip;
         if (top < 0) return -1;
-        if (slip) return pickWeighted(p, moves, () => 1);
+        if (slip) return pickWeighted(c, p, () => 1);
         if (affordable(top)) return top;
         // 하고 싶은 교육비가 모자라면, 목표를 덜 해치면서 돈을 버는 행동을 고른다.
         let earn = -1;

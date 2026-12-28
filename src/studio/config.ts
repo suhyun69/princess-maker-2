@@ -29,6 +29,8 @@ export type Rules = {
   /** 행동만으로 얻을 수 있는 평가의 상한. 420이면 S등급(421)에는 이벤트·아이템 보너스가 있어야 닿는다. */
   reputationCap: number;
   /** 만능 계열이 A·B·C등급이 되는 최고 평가. 문서의 기준은 다른 계열과 같은 381, 311, 211이다. */
+  /** 만능 계열이 S등급이 되는 최고 평가. 문서의 기준은 421이다. */
+  evenS: number;
   evenA: number;
   evenB: number;
   evenC: number;
@@ -68,6 +70,42 @@ export type CastleConfig = {
   prince: { bond: number };
 };
 
+/** 아이템과 이벤트의 수치. 효과와 조건은 위키를 따르고, 자료에 없는 값만 여기서 정한다. */
+export type WorldConfig = {
+  /** 1이면 아이템·이벤트·무사수행·수확제를 넣고, 0이면 행동과 왕궁만 계산한다. */
+  use: number;
+  bonusCap: number;
+  stack: number;
+  discount: number;
+  reserve: number;
+  rich: number;
+  /** 유형별 플레이어가 한 칸마다 무사수행을 떠날 확률(%) */
+  trip: number;
+  /** 떠날 마음이 드는 최소 승률(%) */
+  dare: number;
+  /** 요정·엘프의 영목·마왕을 한 해에 만나는 횟수 */
+  yearly: number;
+  hunt: number;
+  east: number;
+  south: number;
+  north: number;
+  west: number;
+  bounty: number;
+  god: number;
+  devil: number;
+  grant: number;
+  prize: number;
+  grace: number;
+  fightLine: number;
+  cookLine: number;
+  danceLine: number;
+  artLine: number;
+  fightRep: number;
+  cookRep: number;
+  danceRep: number;
+  artRep: number;
+};
+
 export type Config = {
   actions: Record<string, ActionConfig>;
   start: Record<string, number>;
@@ -76,6 +114,7 @@ export type Config = {
   rules: Rules;
   players: PlayerConfig;
   castle: CastleConfig;
+  world: WorldConfig;
 };
 
 /** 8년 96개월에서 수확제 8개월을 뺀 달 수 */
@@ -146,7 +185,7 @@ export const defaultConfig: Config = {
   },
   startSpread: 10,
   rules: {
-    actionsPerMonth: 3, startGold: 500, growth: 1, slowdown: 0, basicMax: 999, skillMax: 100, reputationRate: 1.5, reputationCap: 999, evenA: 381, evenB: 311, evenC: 211, talentSpread: 0,
+    actionsPerMonth: 3, startGold: 500, growth: 1, slowdown: 0, basicMax: 999, skillMax: 100, reputationRate: 1.5, reputationCap: 999, evenS: 421, evenA: 381, evenB: 311, evenC: 211, talentSpread: 0,
     stressFrom: 40, stressPenalty: 1, minSuccess: 10,
     sickFrom: 1, sickPenalty: 20, deathFrom: 40, deathChance: 20, badFrom: 30, badPenalty: 20,
     // 문서 2.4: 가중 점수 10 이상
@@ -162,6 +201,16 @@ export const defaultConfig: Config = {
     people: Object.fromEntries(courtiers.map(({ name, manners, per, once, total }) => [name, { manners, per, once, total }])),
     jester: { speech: jester.speech, sense: jester.sense, social: jester.social, harpAt: jester.harpAt },
     prince: { bond: prince.bond },
+  },
+  world: {
+    use: 1, bonusCap: 150, stack: 1, reserve: 200, rich: 3000, trip: 8, dare: 40, yearly: 1,
+    // 위키: 인맥 100마다 5%, 1월마다 500G, 기품 +10~20
+    discount: 5, grant: 500, grace: 15,
+    // 이길 확률이 절반이 되는 전투력. 위키에는 지역의 순서만 있다.
+    east: 80, south: 140, north: 210, west: 280, bounty: 40, god: 380, hunt: 60, devil: 25,
+    // 수확제 우승 기준은 가정값이다. 평가 보상은 분석 문서 5.2의 +20, +40, +40, +30이다.
+    fightLine: 260, cookLine: 90, danceLine: 160, artLine: 90, prize: 1000,
+    fightRep: 20, cookRep: 40, danceRep: 40, artRep: 30,
   },
 };
 
@@ -212,5 +261,6 @@ export function sanitize(raw: unknown): Config {
       jester: numbers(d.castle.jester, castle.jester),
       prince: numbers(d.castle.prince, castle.prince),
     },
+    world: numbers(d.world, r.world),
   };
 }
