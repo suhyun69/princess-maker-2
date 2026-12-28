@@ -7,7 +7,7 @@ export type FinalState = {
   jobScores: Record<string, number>;
   paintingCount: number;
   danceCount: number;
-  /** 왕가의 비파. 이벤트를 다루지 않는 지금은 얻을 수 없다. */
+  /** 왕가의 하프. 왕궁에서 어릿광대를 여러 번 만나면 얻는다. */
   harp?: boolean;
 };
 

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { courtiers, HARP, jester, prince, TIES_MAX, TIES_START } from '../castle';
 import { allStats, defaultConfig, playerTypes, REST, type Config, type PlayerConfig, type Rules } from './config';
 import type { Result } from './simulate';
 
@@ -115,7 +116,74 @@ const habits: [key: Exclude<keyof PlayerConfig, 'shares'>, label: string, min: n
   ['slip', '노리는 플레이어의 실수(%)', 0, 5, '특정 엔딩을 노릴 때 목표와 상관없는 행동을 하는 비율. 엔딩 난이도에만 쓴다'],
 ];
 
-const tabs = ['행동', '규칙', '시작값', '플레이어'] as const;
+const tabs = ['행동', '왕궁', '규칙', '시작값', '플레이어'] as const;
+
+function CastleSettings({ config, update, result }: { config: Config; update: Update; result: Result | null }) {
+  const { castle } = config;
+  const base = defaultConfig.castle;
+  const visits = (name: string) => result && <small>플레이어당 {(result.castle.people[name].visits / result.runs).toFixed(1)}번 만남</small>;
+  const total = TIES_START + Object.values(castle.people).reduce((sum, p) => sum + p.total, 0);
+  return (
+    <>
+      <section>
+        <h3>왕궁 대화</h3>
+        <p className="note">일정 칸을 쓰지 않고 달마다 왕궁에서 사람을 만납니다. 같은 사람은 한 달에 한 번만 만납니다. 0이면 왕궁에 가지 않습니다.</p>
+        <div className="rows">
+          <NumberField
+            label="한 달에 만나는 사람" unit="명" min={0} max={5} value={castle.visits} base={base.visits}
+            onChange={(n) => update((d) => { d.castle.visits = Math.round(n); })}
+          />
+        </div>
+      </section>
+      <section>
+        <h3>인맥을 주는 인물</h3>
+        <p className="note">인맥은 {TIES_START}에서 시작하고 최대 {TIES_MAX.toLocaleString()}입니다. 지금 한도를 모두 채우면 {total.toLocaleString()}입니다.</p>
+        {courtiers.map(({ name, from, perk }) => {
+          const field = (key: 'manners' | 'per' | 'once' | 'total', label: string, min = 0) => (
+            <NumberField
+              label={label} min={min} value={castle.people[name][key]} base={base.people[name][key]}
+              onChange={(n) => update((d) => { d.castle.people[name][key] = n; })}
+            />
+          );
+          return (
+            <div className="action-card" key={name}>
+              <div className="action-head"><b>{name}</b>{visits(name)}</div>
+              <div className="fields">
+                {field('manners', '예의범절 ≥')}{field('per', `${from} ÷`, 1)}{field('once', '1회 최대')}{field('total', '누적 한도')}
+              </div>
+              {perk && <p className="note perk">{perk} · 수확제를 다루지 않아 계산에는 넣지 않음</p>}
+            </div>
+          );
+        })}
+      </section>
+      <section>
+        <h3>특별한 인물</h3>
+        <div className="action-card">
+          <div className="action-head"><b>{jester.name}</b>{visits(jester.name)}</div>
+          <div className="fields">
+            {([['speech', '화술 ≥'], ['sense', '감수성 +'], ['social', '사교평가 −'], ['harpAt', `${HARP}까지 만남`]] as const).map(([key, label]) => (
+              <NumberField
+                key={key} label={label} min={0} value={castle.jester[key]} base={base.jester[key]}
+                onChange={(n) => update((d) => { d.castle.jester[key] = n; })}
+              />
+            ))}
+          </div>
+          <p className="note perk">{HARP}가 있어야 광대 엔딩이 열립니다.</p>
+        </div>
+        <div className="action-card">
+          <div className="action-head"><b>{prince.name}</b>{visits(prince.name)}</div>
+          <div className="fields">
+            <NumberField
+              label="왕자와의 관계 +" min={0} value={castle.prince.bond} base={base.prince.bond}
+              onChange={(n) => update((d) => { d.castle.prince.bond = n; })}
+            />
+          </div>
+          <p className="note perk">매년 1월에만 만납니다. 정체는 왕자입니다.</p>
+        </div>
+      </section>
+    </>
+  );
+}
 
 export default function Settings({ config, update, result }: { config: Config; update: Update; result: Result | null }) {
   const [tab, setTab] = useState<(typeof tabs)[number]>('행동');
@@ -138,6 +206,7 @@ export default function Settings({ config, update, result }: { config: Config; u
             {list.map((n) => <ActionCard key={n} name={n} config={config} update={update} result={result} />)}
           </section>
         ))}
+        {tab === '왕궁' && <CastleSettings config={config} update={update} result={result} />}
         {tab === '규칙' && ruleGroups.map((g) => (
           <section key={g.title}>
             <h3>{g.title}</h3>

@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { courtiers, HARP, jester, prince, PRINCESS_BOND, TIES_MAX } from '../castle';
 import { endingGroups } from '../endings';
 import { endingRules } from '../rules';
 import { allReputations, MONTHS, playerTypes, sanitize, type Config } from './config';
 import GoalCheck from './GoalCheck';
 import { gradeIds, sanitizeRanges, type GoalRanges, type Seek } from './goals';
 import LineChart from './LineChart';
-import { needsEvent, seekable } from './seek';
+import { seekable } from './seek';
 import recommendedFile from './recommended.json';
 import Settings from './Settings';
 import { effectiveCount, groupOfEnding, type Result } from './simulate';
@@ -124,6 +125,39 @@ const Card = ({ title, note, children, wide }: { title: string; note?: string; c
   </section>
 );
 
+/** 왕궁에서 누구를 얼마나 만났는지 */
+function CastleCard({ now, base }: { now: Result; base: Result }) {
+  const rows = courtiers.map((c) => ({ ...c, now: now.castle.people[c.name], base: base.castle.people[c.name] }));
+  const each = (r: Result, n: number) => (n / r.runs).toFixed(1);
+  const special = [
+    { name: jester.name, label: `${HARP}를 얻음`, of: (r: Result) => r.castle.harp },
+    { name: prince.name, label: `왕자와의 관계 ${PRINCESS_BOND} 이상`, of: (r: Result) => r.castle.bond },
+  ];
+  return (
+    <Card title="왕궁에서 만난 사람" note={`플레이어 한 명당 평균입니다. 인맥의 최대치는 ${TIES_MAX.toLocaleString()}입니다.`}>
+      <div className="scroll">
+        <table className="endings castle">
+          <thead><tr><th>인물</th><th>만난 플레이어</th><th>횟수</th><th>얻은 인맥</th><th>기준</th><th>한도 채움</th></tr></thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.name} className={r.now.met ? '' : 'none'}>
+                <td>{r.name}</td><td>{pct(r.now.met / now.runs)}</td><td>{each(now, r.now.visits)}</td>
+                <td>{each(now, r.now.ties)}</td><td>{each(base, r.base.ties)}</td><td>{pct(r.now.full / now.runs)}</td>
+              </tr>
+            ))}
+            {special.map((s) => (
+              <tr key={s.name}>
+                <td>{s.name}</td><td>{pct(now.castle.people[s.name].met / now.runs)}</td><td>{each(now, now.castle.people[s.name].visits)}</td>
+                <td colSpan={3}>{s.label} {pct(s.of(now) / now.runs)} (기준 {pct(s.of(base) / base.runs)})</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Card>
+  );
+}
+
 function Results({ now, base, seek, baseSeek, ranges, onRanges }: {
   now: Result; base: Result; seek: Seek | null; baseSeek: Seek | null; ranges: GoalRanges; onRanges: (r: GoalRanges) => void;
 }) {
@@ -221,8 +255,18 @@ function Results({ now, base, seek, baseSeek, ranges, onRanges }: {
                 ]}
               />
             </Card>
+            <Card title="평균 인맥의 성장" note="왕궁에서 쌓은 인맥입니다. 살아 있는 플레이어의 평균입니다.">
+              <LineChart
+                label="나이에 따른 인맥 평균"
+                series={[
+                  { name: '지금', color: seriesColors[0], values: now.monthly.map((m) => m.ties) },
+                  { name: '기준', color: seriesColors[3], values: base.monthly.map((m) => m.ties) },
+                ]}
+              />
+            </Card>
           </>
         )}
+        <CastleCard now={now} base={base} />
         <Card wide title="엔딩별 비율">
           <label className="check"><input type="checkbox" checked={onlyMissing} onChange={(e) => setOnlyMissing(e.target.checked)} /> 안 나온 엔딩만 보기</label>
           <div className="scroll">
@@ -241,7 +285,7 @@ function Results({ now, base, seek, baseSeek, ranges, onRanges }: {
                       </td>
                       <td>{pct((base.endings[e.id] ?? 0) / base.runs)}</td>
                       <td>{seek ? (e.id in seek ? whole(seek[e.id]) : '–') : '…'}</td>
-                      <td>{endingRules[e.id].join(' · ')}{seek && gradeIds.S.includes(e.id) && seek[e.id] === 0 && ' (행동만으로는 어려움. 이벤트·아이템 보너스 필요)'}{needsEvent.has(e.id) && ' (이벤트를 뺀 지금은 나올 수 없음)'}</td>
+                      <td>{endingRules[e.id].join(' · ')}{seek && gradeIds.S.includes(e.id) && seek[e.id] === 0 && ' (행동만으로는 어려움. 이벤트·아이템 보너스 필요)'}</td>
                     </tr>
                   );
                 })}

@@ -6,11 +6,9 @@ import { allReputations } from './config';
 import { jobOrder } from './judge';
 import { endingGroups } from '../endings';
 import { reputationSkills } from '../stats';
-import { after, compile, indexOf, pickWeighted, play, quantities, REPUTATION_AT, seeded, type Play } from './simulate';
+import { after, canMeet, compile, indexOf, JESTER, meetForTies, pickWeighted, play, quantities, REPUTATION_AT, seeded, type Play } from './simulate';
 
-/** 이벤트를 뺀 지금은 얻을 수 없는 조건이 있는 엔딩 */
-export const needsEvent = new Set(['A01']);
-export const seekable = endingGroups.flatMap((g) => g.endings.map((e) => e.id)).filter((id) => id !== 'X01' && !needsEvent.has(id));
+export const seekable = endingGroups.flatMap((g) => g.endings.map((e) => e.id)).filter((id) => id !== 'X01');
 
 type Range = {
   lo: Float64Array;
@@ -19,6 +17,8 @@ type Range = {
   job?: string;
   /** 앞의 교육을 뒤의 교육보다 많이 해야 한다. */
   prefer?: [string, string];
+  /** 왕가의 하프가 필요하다. */
+  harp?: boolean;
 };
 
 const ART = indexOf.예술;
@@ -106,6 +106,7 @@ const plans: Record<string, Plan> = {
   K05: karma((_, r) => { hi(r, '전사평가', 205); lo(r, '기품', 205); lo(r, '매력', 205); lo(r, '화술', 72); lo(r, '성품', 72); }),
   K06: karma((_, r) => { hi(r, '전사평가', 205); hi(r, '매력', 195); lo(r, '화술', 72); }),
   K07: karma((_, r) => { hi(r, '전사평가', 205); hi(r, '화술', 65); }),
+  A01: art((_, r) => { lo(r, '화술', 82); hi(r, '화술', Infinity); r.harp = true; }),
   A02: art((_, r) => lo(r, '지능', 305)),
   A03: art((_, r) => { hi(r, '지능', 290); r.prefer = ['미술 교육', '무용 교육']; }),
   A04: art((_, r) => { hi(r, '지능', 290); r.prefer = ['무용 교육', '미술 교육']; }),
@@ -193,17 +194,34 @@ export function seek(
     return score + jobWeight >= Math.max(own, rules.jobScoreMin) ? -1 : 0;
   };
 
+  const aim = (id: string, p: Play) => {
+    range.lo.fill(0);
+    range.hi.fill(Infinity);
+    range.job = undefined;
+    range.prefer = undefined;
+    range.harp = undefined;
+    plans[id](p.v, range, rules);
+  };
+  const { jester } = config.castle;
+  const SENSE = indexOf.감수성;
+  const SOCIAL = indexOf.사교평가;
+  /** 어릿광대를 만나면 목표에 얼마나 가까워지는지 */
+  const jesterValue = (p: Play) =>
+    (outside(SENSE, p.v[SENSE]) - outside(SENSE, p.v[SENSE] + jester.sense)) * unit[SENSE]
+    + (outside(SOCIAL, p.v[SOCIAL]) - outside(SOCIAL, Math.max(0, p.v[SOCIAL] - jester.social))) * unit[SOCIAL];
+
   const out: Record<string, number> = {};
   for (const id of ids) {
     let wins = 0;
     for (let run = 0; run < runs; run++) {
-      const { ending } = play(c, seeded(seed, run), (p) => () => {
+      const { ending } = play(c, seeded(seed, run), (p) => ({ meet: () => {
+        if (!canMeet(c, p, JESTER)) return meetForTies(c, p);
+        aim(id, p);
+        const wanted = range.harp ? p.met[JESTER] < jester.harpAt : jesterValue(p) > 1e-9;
+        return wanted ? JESTER : meetForTies(c, p);
+      }, choose: () => {
         const slip = p.rand() * 100 < players.slip;
-        range.lo.fill(0);
-        range.hi.fill(Infinity);
-        range.job = undefined;
-        range.prefer = undefined;
-        plans[id](p.v, range, rules);
+        aim(id, p);
         const value = (i: number) => {
           measure(p, i);
           let sum = jobValue(p, i);
@@ -233,7 +251,7 @@ export function seek(
           if (worth > bestEarn) [earn, bestEarn] = [i, worth];
         }
         return earn;
-      });
+      } }));
       if (ending === id) wins++;
       else onMiss?.(id, ending);
     }

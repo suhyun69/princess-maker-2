@@ -1,8 +1,9 @@
 // 게임 상태와 진행. 화면을 모르며, '현재 상태 + 선택 → 다음 상태'만 계산한다.
 
+import { courtiers, jester, prince } from '../castle';
 import { defaultConfig } from '../studio/config';
 import { canSchedule, diets, type DietId } from './choices';
-import { applyAction, applyEncounter, applyMonth, canPay, pay } from './effects';
+import { applyAction, applyEncounter, applyMonth, canPay, CASTLE_LOCKS, pay } from './effects';
 import { ADVENTURE, contests, FESTIVAL_MONTH, foeChoices, regionOf, regions, roamChoices, TRIP_TURNS } from './events';
 import { dresses, FIRST_CLOTHES, itemOf, items, people, shops, talks, topics, wearSlots, type WearSlot } from './places';
 
@@ -74,6 +75,13 @@ export type Move =
 /** 이번 달 몫을 이미 쓴 만남. 대화는 한 번, 성은 누구든 한 명, 마을은 가게마다 한 번이다. */
 export const metThisMonth = (g: Game, place: Visit, who: string) =>
   g.encounters.findLast((e) => e.month === g.month && e.place === place && (place === 'castle' || e.who === who));
+/** 성의 인물을 만나는 데 모자란 조건. 갖췄으면 undefined */
+export function lacksToMeet(g: Game, who: string): string | undefined {
+  const name = people.find((p) => p.id === who)?.label;
+  if (name === prince.name) return dateOf(g, g.month).month === prince.month ? undefined : `${prince.month}월에만`;
+  const [stat, need] = name === jester.name ? ['화술', jester.speech] : ['예의범절', courtiers.find((c) => c.name === name)?.manners ?? Infinity];
+  return g.stats[stat] >= need ? undefined : `${stat} ${need} 이상`;
+}
 export const TALK_TO = 'daughter';
 const serviceOf = (shop: string, id: string) => shops.find((s) => s.id === shop)?.services?.find((x) => x.id === id);
 const isEncounter = ({ place, who, choice }: Pick<Encounter, 'place' | 'who' | 'choice'>) =>
@@ -162,6 +170,7 @@ export function step(g: Game, move: Move): Game {
       return { ...g, diet: move.diet };
     case 'meet': {
       if (!isEncounter(move) || metThisMonth(g, move.place, move.who)) return g;
+      if (CASTLE_LOCKS && move.place === 'castle' && lacksToMeet(g, move.who)) return g;
       const price = move.place === 'town' ? serviceOf(move.who, move.choice)!.price : 0;
       if (!canPay(g, price)) return g;
       return meet(pay(g, price), move.place, move.who, move.choice);

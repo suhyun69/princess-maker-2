@@ -1,7 +1,8 @@
 import type { Edge, Node } from '@xyflow/react';
 import { actions } from './actions';
+import { courtiers, HARP, jester, prince, PRINCESS_BOND, TIES_MAX, TIES_START } from './castle';
 import { endingGroups } from './endings';
-import { conditionGroups, endingRules, gates, ruleNeeds, rulesOfGroup } from './rules';
+import { conditionGroups, directRules, endingRules, gates, ruleNeeds, rulesOfGroup } from './rules';
 import { reputations, reputationSkills, stats, statsOfRule } from './stats';
 
 export type EndingNodeType = Node<{ name: string }, 'ending'>;
@@ -17,6 +18,7 @@ export type AppNode = SwitchNodeType | ColumnNodeType | ActionNodeType | EndingN
 const ACTION_W = 170;
 const STAT_W = 120;
 const GATE_W = 330;
+const COURT_W = 390;
 const CONDITION_W = 520;
 const ENDING_W = 190;
 const COLUMN_GAP = 190;
@@ -100,6 +102,29 @@ export const reputationNodes: StatNodeType[] = column(
   'reputation', reputations.map((r) => ({ id: statId(r), name: r })), ACTION_W,
 );
 
+/** 왕궁 대화. 능력치로 만날 수 있는 사람이 정해지고, 만나면 인맥 등이 달라진다. */
+const TIES = `인맥 (${TIES_START}에서 시작, 최대 ${TIES_MAX.toLocaleString()})`;
+const BOND = `왕자와의 관계 (프린세스는 ${PRINCESS_BOND} 이상)`;
+type Court = { name: string; label: string; needs: string[]; gives: string[]; up?: string[]; down?: string[] };
+const court: Court[] = [
+  ...courtiers.map((c) => ({
+    name: c.name, needs: ['예의범절', c.from], gives: [TIES, ...(c.perk ? [c.perk] : [])],
+    label: `${c.name} · 예의범절 ≥ ${c.manners} · ${c.from} ÷ ${c.per} (1회 ${c.once}, 누적 ${c.total})`,
+  })),
+  {
+    name: jester.name, needs: ['화술'], gives: [HARP], up: ['감수성'], down: ['사교평가'],
+    label: `${jester.name} · 화술 ≥ ${jester.speech} · ${jester.harpAt}번 만나면 하프`,
+  },
+  { name: prince.name, needs: [], gives: [BOND], label: `${prince.name} · 매년 1월 31일 · 관계 +${prince.bond}` },
+];
+const courtId = (name: string) => `court:${name}`;
+const gainId = (name: string) => `gain:${name}`;
+const gains = [...new Set(court.flatMap((c) => c.gives))];
+export const courtNodes: RuleNodeType[] = [
+  ...column('rule', court.map((c) => ({ id: courtId(c.name), name: c.label })), COURT_W, 'court'),
+  ...column('rule', gains.map((g) => ({ id: gainId(g), name: g })), GATE_W, 'gain'),
+];
+
 const colorOf = (key: string) => endingGroups.find((g) => g.key === key)!.color;
 
 const gateNode = (sw: (typeof switches)[number]): SwitchNodeType => ({
@@ -161,6 +186,9 @@ export const columnNodes: ColumnNodeType[] = [
   frame('action', '행동', '#8a6fc0', actionNodes.length, 0, ACTION_W),
   frame('stat', '능력치·기술', '#5a9a72', statNodes.length, STAT_X, STAT_W),
   frame('reputation', '평가', '#b5a03a', reputationNodes.length, REPUTATION_X, ACTION_W),
+  // 갈림길은 위쪽에 있어, 평가 아래의 빈 곳에 왕궁 상자를 둔다.
+  frame('court', '왕궁 대화', '#b0793a', court.length, REPUTATION_X, COURT_W, below(reputationNodes.length)),
+  frame('gain', '왕궁에서 얻는 것', '#b0793a', gains.length, ART_X, GATE_W, below(reputationNodes.length)),
   ...gateFrames,
   ...conditionFrames,
   ...endingFrames,
@@ -189,6 +217,19 @@ const reputationEdges: Edge[] = reputations.flatMap((reputation) =>
     className: 'up-edge',
   })),
 );
+const courtEdges: Edge[] = court.flatMap((c) => {
+  const id = courtId(c.name);
+  const edge = (source: string, target: string, className: string): Edge => ({ id: `${source}->${target}`, source, target, className });
+  return [
+    ...c.needs.map((s) => edge(checked(statId(s), c.name), id, 'stat-edge')),
+    ...c.gives.map((g) => edge(id, gainId(g), 'up-edge')),
+    ...(c.up ?? []).map((s) => edge(id, checked(statId(s), c.name), 'up-edge')),
+    ...(c.down ?? []).map((s) => edge(id, checked(statId(s), c.name), 'down-edge')),
+  ];
+});
+const harpEdge: Edge = {
+  id: `${gainId(HARP)}->${ruleId(directRules.harp)}`, source: gainId(HARP), target: ruleId(directRules.harp), className: 'direct-edge',
+};
 const statEdges: Edge[] = rules.flatMap((rule) =>
   statsOfRule(rule).map((stat) => ({
     id: `${statId(stat)}->${ruleId(rule)}`,
@@ -219,7 +260,7 @@ export type AppEdge = Edge<{ links: { from: string; to: string }[] }>;
 
 /** 합친 노드에 닿는 선은 그 노드로 돌리고, 양 끝과 종류가 같아진 선은 하나로 합친다. */
 const mergedEdges = new Map<string, AppEdge>();
-for (const e of [...actionEdges, ...reputationEdges, ...statEdges, ...ruleNeedEdges, ...ruleEdges]) {
+for (const e of [...actionEdges, ...reputationEdges, ...courtEdges, harpEdge, ...statEdges, ...ruleNeedEdges, ...ruleEdges]) {
   const source = nodeIdOf(e.source);
   const target = nodeIdOf(e.target);
   const sourceHandle = switchOfRule.has(e.source) ? e.source : e.sourceHandle;

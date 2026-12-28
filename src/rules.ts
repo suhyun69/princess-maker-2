@@ -5,6 +5,8 @@
 // 갈림길(gates)이 계열을 정하고, 계열 안에서는 조건 노드(conditionGroups)가 엔딩을 정한다.
 // 문구가 곧 id이므로 서로 달라야 한다. 'S등급'은 최고 평가 등급이 S라는 뜻이다.
 
+import { HARP } from './castle';
+
 const DEMON_KARMA = '업보 ≥ 500';
 const KARMA = '도덕성 0 · 업보 ≥ 100 또는 도덕성 < 30 · 업보 ≥ 250';
 const NO_KARMA = '업보 계열 조건 미충족';
@@ -29,7 +31,7 @@ const jobRules = (grade: string) => [...jobs.map((job) => jobRule(grade, job)), 
 
 /** 이력이나 관계를 보는 조건들. 일부는 행동이 직접 기여한다(actions.ts). */
 export const directRules = {
-  harp: '화술 ≥ 80 · 왕가의 비파 보유',
+  harp: `화술 ≥ 80 · ${HARP} 보유`,
   painting: '지능 < 300 · 미술 교육 횟수 ≥ 무용 교육 횟수',
   dance: '지능 < 300 · 무용 교육 횟수 > 미술 교육 횟수',
   illness: '스트레스·체력에 따른 질병 악화로 생존 실패',

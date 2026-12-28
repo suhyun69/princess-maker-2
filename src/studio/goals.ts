@@ -60,7 +60,7 @@ export const goals: Goal[] = [
     low: '스트레스 감점을 줄여 보세요.', high: '스트레스 감점을 더 일찍 시작해 보세요.',
   },
   {
-    key: 'blocked', name: '노려도 안 되는 엔딩', about: '일부러 노려도 성공률이 3% 미만인 엔딩(S등급과 광대 제외)',
+    key: 'blocked', name: '노려도 안 되는 엔딩', about: '일부러 노려도 성공률이 3% 미만인 엔딩(S등급 제외)',
     range: { min: 0, max: 0 }, near: 3, unit: '개',
     measure: (_, s) => s && Object.entries(s).filter(([id, n]) => n < 0.03 && !gradeIds.S.includes(id)).length,
     low: '', high: '아래 엔딩 표에서 그 엔딩의 조건을 보고, 필요한 능력치를 올리는 행동을 강화해 보세요.',

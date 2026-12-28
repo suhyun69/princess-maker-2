@@ -2,6 +2,7 @@
 // 문서에는 변화의 방향만 있고 양은 없다. 아래 기본값은 '문서:'라고 적은 것 말고는 모두 임의로 정한 가정값이다.
 
 import { actions } from '../actions';
+import { courtiers, jester, prince } from '../castle';
 import { reputations, stats } from '../stats';
 
 export type ActionConfig = {
@@ -59,6 +60,14 @@ export type PlayerConfig = {
   slip: number;
 };
 
+export type CastleConfig = {
+  /** 한 달에 만나는 사람 수. 일정 칸은 쓰지 않는다. 0이면 왕궁에 가지 않는다. */
+  visits: number;
+  people: Record<string, { manners: number; per: number; once: number; total: number }>;
+  jester: { speech: number; sense: number; social: number; harpAt: number };
+  prince: { bond: number };
+};
+
 export type Config = {
   actions: Record<string, ActionConfig>;
   start: Record<string, number>;
@@ -66,6 +75,7 @@ export type Config = {
   startSpread: number;
   rules: Rules;
   players: PlayerConfig;
+  castle: CastleConfig;
 };
 
 /** 8년 96개월에서 수확제 8개월을 뺀 달 수 */
@@ -146,6 +156,13 @@ export const defaultConfig: Config = {
     shares: Object.fromEntries(playerTypes.map((t) => [t.key, 1])),
     focus: 10, variety: 0.8, restAt: 50, restSpread: 20, slip: 20,
   },
+  castle: {
+    // 표에는 만나는 횟수가 없다. 게임 화면의 규칙(성에서는 한 달에 한 사람)과 맞췄다.
+    visits: 1,
+    people: Object.fromEntries(courtiers.map(({ name, manners, per, once, total }) => [name, { manners, per, once, total }])),
+    jester: { speech: jester.speech, sense: jester.sense, social: jester.social, harpAt: jester.harpAt },
+    prince: { bond: prince.bond },
+  },
 };
 
 // 문서에서 옮긴 행동 목록(actions.ts)과 어긋나면 바로 알 수 있게 한다.
@@ -173,6 +190,7 @@ export function sanitize(raw: unknown): Config {
   const d = defaultConfig;
   const { shares, ...habits } = d.players;
   const rules = numbers(d.rules, r.rules);
+  const castle = obj(r.castle);
   return {
     actions: Object.fromEntries(Object.entries(d.actions).map(([name, base]) => {
       const from = obj(obj(r.actions)[name]);
@@ -185,5 +203,14 @@ export function sanitize(raw: unknown): Config {
     startSpread: numbers({ n: d.startSpread }, { n: r.startSpread }).n,
     rules: { ...rules, actionsPerMonth: Math.min(5, Math.max(1, Math.round(rules.actionsPerMonth))) },
     players: { ...numbers(habits, r.players), shares: numbers(shares, obj(r.players).shares) },
+    castle: {
+      visits: Math.min(5, Math.max(0, Math.round(numbers({ n: d.castle.visits }, { n: castle.visits }).n))),
+      people: Object.fromEntries(Object.entries(d.castle.people).map(([name, base]) => {
+        const p = numbers(base, obj(castle.people)[name]);
+        return [name, { ...p, per: Math.max(1, p.per) }];
+      })),
+      jester: numbers(d.castle.jester, castle.jester),
+      prince: numbers(d.castle.prince, castle.prince),
+    },
   };
 }

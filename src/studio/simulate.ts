@@ -1,3 +1,4 @@
+import { courtiers, jester, prince, PRINCESS_BOND, TIES_MAX, TIES_START } from '../castle';
 import { endingGroups } from '../endings';
 import { reputationSkills } from '../stats';
 import { allReputations, allStats, bloodTypes, MONTHS, playerTypes, REST, type Config } from './config';
@@ -13,10 +14,17 @@ export type Result = {
   /** 행동 → 고른 횟수, 성공 횟수 */
   actions: Record<string, { tries: number; wins: number }>;
   /** 살아 있는 플레이어의 달별 평균. 0번은 시작 시점이다. */
-  monthly: { reputations: Record<string, number>; stress: number; health: number; alive: number }[];
+  monthly: { reputations: Record<string, number>; ties: number; stress: number; health: number; alive: number }[];
   /** 살아 있던 달 가운데 질병·불량이었던 비율 */
   sickRate: number;
   badRate: number;
+  castle: {
+    /** 인물 → 만난 횟수의 합, 얻은 인맥의 합, 한 번이라도 만난 사람 수, 누적 한도를 채운 사람 수 */
+    people: Record<string, { visits: number; ties: number; met: number; full: number }>;
+    /** 하프를 얻은 사람 수, 왕자와의 관계가 프린세스 기준에 닿은 사람 수 */
+    harp: number;
+    bond: number;
+  };
 };
 
 export const groupOfEnding: Record<string, string> = Object.fromEntries(
@@ -60,7 +68,21 @@ export type Compiled = {
   max: number[];
   /** 기술의 배열 위치 → 그 기술이 속한 평가의 순번. 기술이 아니면 -1 */
   reputationOf: number[];
+  /** 인맥을 주는 인물. 순번은 courtiers와 같다. */
+  people: { from: number; manners: number; per: number; once: number; total: number }[];
 };
+
+/** 왕궁에서 만날 사람의 순번. 인맥을 주는 인물 다음에 둘을 둔다. */
+export const JESTER = courtiers.length;
+export const PRINCE = JESTER + 1;
+export const meetable = [...courtiers.map((p) => p.name), jester.name, prince.name];
+const MANNERS = indexOf.예의범절;
+const SPEECH = indexOf.화술;
+const SENSE = indexOf.감수성;
+const SOCIAL = allReputations.indexOf('사교평가');
+/** 한 해는 수확제를 뺀 11개월이다. 태어난 달을 다루지 않으므로 1월을 그 가운데에 둔다. */
+const YEAR = 11;
+const isJanuary = (month: number) => month % YEAR === 6;
 
 export function compile(config: Config): Compiled {
   const { rules } = config;
@@ -81,6 +103,7 @@ export function compile(config: Config): Compiled {
     rest: move(REST),
     max: allStats.map((s) => (skills.has(s) ? rules.skillMax : rules.basicMax)),
     reputationOf: allStats.map((s) => allReputations.findIndex((r) => reputationSkills[r].includes(s))),
+    people: courtiers.map((p) => ({ from: indexOf[p.from], ...config.castle.people[p.name] })),
   };
 }
 
@@ -101,18 +124,54 @@ export type Play = {
   jobScores: Record<string, number>;
   /** 행동 순번 → 성공 횟수 */
   counts: number[];
+  /** 왕궁 인물 순번 → 만난 횟수, 얻은 인맥 */
+  met: number[];
+  ties: number[];
+  /** 평가 순번 → 기술과 관계없이 더하거나 뺀 값 */
+  bonus: number[];
+  /** 지금이 청년무관이 오는 1월인지 */
+  january: boolean;
+  /** 이번 달에 이미 만난 사람. 같은 사람은 한 달에 한 번만 만난다. */
+  seen: boolean[];
   rand: () => number;
 };
+
+export const tiesOf = (p: Play) => Math.min(TIES_MAX, p.ties.reduce((a, b) => a + b, TIES_START));
+/** 지금 만나면 오르는 인맥 */
+export function tieGain(c: Compiled, p: Play, i: number): number {
+  const { from, manners, per, once, total } = c.people[i];
+  if (p.v[MANNERS] < manners) return 0;
+  return Math.max(0, Math.min(once, total - p.ties[i], Math.floor(p.v[from] / per)));
+}
+export function canMeet(c: Compiled, p: Play, i: number): boolean {
+  if (p.seen[i]) return false;
+  if (i === PRINCE) return p.january;
+  return i === JESTER ? p.v[SPEECH] >= c.config.castle.jester.speech : p.v[MANNERS] >= c.people[i].manners;
+}
+/** 1월에는 청년무관을, 다른 달에는 인맥이 가장 많이 오르는 사람을 만난다. 더 오를 곳이 없으면 -1 */
+export function meetForTies(c: Compiled, p: Play): number {
+  if (canMeet(c, p, PRINCE)) return PRINCE;
+  let best = -1;
+  let most = 0;
+  for (let i = 0; i < JESTER; i++) {
+    const n = canMeet(c, p, i) ? tieGain(c, p, i) : 0;
+    if (n > most) [best, most] = [i, n];
+  }
+  return best;
+}
 /** 할 행동의 순번. 쉬려면 -1 */
 type Choose = (p: Play) => number;
+/** 왕궁에서 만날 사람의 순번. 가지 않으려면 -1 */
+type Meet = (p: Play) => number;
 type Watch = { move?: (m: Move, win: boolean) => void; month?: (n: number, p: Play, sick: boolean, bad: boolean) => void };
 
 /** 88개월을 한 번 진행하고 엔딩 id를 돌려준다. prepare는 시작 상태를 보고 행동을 고르는 방법을 정한다. */
-export function play(c: Compiled, rand: () => number, prepare: (p: Play) => Choose, watch: Watch = {}): { ending: string; p: Play } {
+export function play(c: Compiled, rand: () => number, prepare: (p: Play) => { choose: Choose; meet: Meet }, watch: Watch = {}): { ending: string; p: Play } {
   const { config, moves, rest, max } = c;
   const { rules, players } = config;
   const v = new Float64Array(quantities.length);
-  const p: Play = { v, talent: allReputations.map(() => 1 + ((rand() * 2 - 1) * rules.talentSpread) / 100), gold: rules.startGold, jobScores: {}, counts: moves.map(() => 0), rand };
+  const p: Play = { v, talent: allReputations.map(() => 1 + ((rand() * 2 - 1) * rules.talentSpread) / 100), gold: rules.startGold, jobScores: {}, counts: moves.map(() => 0),
+    met: Array(PRINCE + 1).fill(0), ties: courtiers.map(() => 0), bonus: allReputations.map(() => 0), january: false, seen: [], rand };
   const blood = Object.entries(bloodTypes[Math.floor(rand() * bloodTypes.length)].monthly).map(([k, n]) => [indexOf[k], n]);
   allStats.forEach((s, i) => {
     const spread = s === '업보' || s === '스트레스' ? 0 : config.startSpread;
@@ -121,19 +180,39 @@ export function play(c: Compiled, rand: () => number, prepare: (p: Play) => Choo
   const rate = () => {
     v.fill(0, REPUTATION_AT);
     for (let i = 0; i < REPUTATION_AT; i++) if (c.reputationOf[i] >= 0) v[REPUTATION_AT + c.reputationOf[i]] += v[i] * rules.reputationRate;
-    for (let i = REPUTATION_AT; i < v.length; i++) v[i] = Math.min(v[i], rules.reputationCap);
+    for (let i = REPUTATION_AT; i < v.length; i++) v[i] = Math.max(0, Math.min(v[i], rules.reputationCap) + p.bonus[i - REPUTATION_AT]);
   };
   const add = (i: number, amount: number) => { v[i] = Math.min(max[i], Math.max(0, v[i] + amount)); };
   const apply = (m: Move) => { for (let k = 0; k < m.at.length; k++) v[m.at[k]] = after(c, p, m.at[k], m.by[k]); };
 
+  const visit = (i: number) => {
+    if (i < JESTER) p.ties[i] += tieGain(c, p, i);
+    if (i === JESTER) {
+      const { sense, social } = config.castle.jester;
+      add(SENSE, sense);
+      // 평가가 0이면 더 깎이지 않으므로, 실제로 깎인 만큼만 남긴다.
+      p.bonus[SOCIAL] -= Math.min(social, v[REPUTATION_AT + SOCIAL]);
+      rate();
+    }
+    p.met[i]++;
+  };
+
   rate();
-  const choose = prepare(p);
+  const { choose, meet } = prepare(p);
   const restAt = players.restAt + (rand() * 2 - 1) * players.restSpread;
   watch.month?.(0, p, false, false);
 
   for (let month = 1; month <= MONTHS; month++) {
     const sick = v[STRESS] - v[HEALTH] >= rules.sickFrom;
     const bad = v[STRESS] - Math.max(v[MORALITY], v[FAITH]) >= rules.badFrom;
+    p.january = isJanuary(month);
+    p.seen.length = 0;
+    for (let n = 0; n < config.castle.visits; n++) {
+      const i = meet(p);
+      if (i < 0 || !canMeet(c, p, i)) break;
+      visit(i);
+      p.seen[i] = true;
+    }
     for (let slot = 0; slot < rules.actionsPerMonth; slot++) {
       const pick = v[STRESS] >= restAt ? -1 : choose(p);
       if (pick < 0) {
@@ -172,6 +251,7 @@ export function play(c: Compiled, rand: () => number, prepare: (p: Play) => Choo
     {
       v: Object.fromEntries(quantities.map((q, i) => [q, v[i]])), jobScores: p.jobScores,
       paintingCount: count('미술 교육'), danceCount: count('무용 교육'),
+      harp: p.met[JESTER] >= config.castle.jester.harpAt,
     },
     rules,
   );
@@ -203,9 +283,12 @@ export function simulate(config: Config, runs: number, seed: number): Result {
 
   const result: Result = {
     runs, endings: {}, byType: {}, typeRuns: {}, sickRate: 0, badRate: 0,
+    castle: {
+      people: Object.fromEntries(meetable.map((n) => [n, { visits: 0, ties: 0, met: 0, full: 0 }])), harp: 0, bond: 0,
+    },
     actions: Object.fromEntries(Object.keys(config.actions).map((n) => [n, { tries: 0, wins: 0 }])),
     monthly: Array.from({ length: MONTHS + 1 }, () => ({
-      reputations: Object.fromEntries(allReputations.map((r) => [r, 0])), stress: 0, health: 0, alive: 0,
+      reputations: Object.fromEntries(allReputations.map((r) => [r, 0])), ties: 0, stress: 0, health: 0, alive: 0,
     })),
   };
   const shareTotal = playerTypes.reduce((sum, t) => sum + players.shares[t.key], 0);
@@ -216,16 +299,26 @@ export function simulate(config: Config, runs: number, seed: number): Result {
     let at = ((run + 0.5) / runs) * (shareTotal || playerTypes.length);
     const type = playerTypes.find((t) => (at -= shareTotal ? players.shares[t.key] : 1) < 0) ?? playerTypes[0];
 
-    const { ending } = play(compiled, seeded(seed, run), (p) => {
+    const { ending, p: end } = play(compiled, seeded(seed, run), (p) => {
       // 정규분포에 가까운 개인 취향(균등분포 셋의 합)
       const taste = moves.map(() => Math.exp((p.rand() + p.rand() + p.rand() - 1.5) * 2 * players.variety));
       const ownJob = jobs[Math.floor(p.rand() * jobs.length)];
-      return () => {
+      const choose = () => {
         let low = 0;
         for (let r = 1; r < allReputations.length; r++) if (p.v[REPUTATION_AT + r] < p.v[REPUTATION_AT + low]) low = r;
         const goal = type.key === 'balance' ? reputationGoals[low] : goals[type.key];
         return pickWeighted(p, moves, (i) => taste[i] * ((type.key === 'job' ? i === ownJob : goal?.[i]) ? players.focus : 1));
       };
+      const meet = () => {
+        if (type.key === 'random') {
+          const open = p.met.flatMap((_, i) => (canMeet(compiled, p, i) ? [i] : []));
+          return open.length ? open[Math.floor(p.rand() * open.length)] : -1;
+        }
+        // 예술 성향은 하프를 얻을 때까지 어릿광대를 먼저 만난다.
+        if (type.key === 'art' && p.met[JESTER] < config.castle.jester.harpAt && canMeet(compiled, p, JESTER)) return JESTER;
+        return meetForTies(compiled, p);
+      };
+      return { choose, meet };
     }, {
       move: (m, win) => {
         const a = result.actions[m.name];
@@ -235,6 +328,7 @@ export function simulate(config: Config, runs: number, seed: number): Result {
       month: (n, p, sick, bad) => {
         const m = result.monthly[n];
         allReputations.forEach((r, i) => { m.reputations[r] += p.v[REPUTATION_AT + i]; });
+        m.ties += tiesOf(p);
         m.stress += p.v[STRESS];
         m.health += p.v[HEALTH];
         m.alive++;
@@ -243,6 +337,16 @@ export function simulate(config: Config, runs: number, seed: number): Result {
         if (bad) result.badRate++;
       },
     });
+    meetable.forEach((name, i) => {
+      const person = result.castle.people[name];
+      person.visits += end.met[i];
+      if (end.met[i]) person.met++;
+      if (i >= JESTER) return;
+      person.ties += end.ties[i];
+      if (end.ties[i] >= compiled.people[i].total) person.full++;
+    });
+    if (end.met[JESTER] >= config.castle.jester.harpAt) result.castle.harp++;
+    if (end.met[PRINCE] * config.castle.prince.bond >= PRINCESS_BOND) result.castle.bond++;
     const group = groupOfEnding[ending];
     result.endings[ending] = (result.endings[ending] ?? 0) + 1;
     result.typeRuns[type.key] = (result.typeRuns[type.key] ?? 0) + 1;
@@ -253,6 +357,7 @@ export function simulate(config: Config, runs: number, seed: number): Result {
   for (const m of result.monthly) {
     if (!m.alive) continue;
     for (const r of allReputations) m.reputations[r] /= m.alive;
+    m.ties /= m.alive;
     m.stress /= m.alive;
     m.health /= m.alive;
   }

@@ -2,8 +2,8 @@ import { useState } from 'react';
 import ChoiceCard from './ChoiceCard';
 import { items, people, shops, talks, topics, type Talk } from './places';
 import Said from './Said';
-import { metThisMonth, TALK_TO, whyNotBuy, type Game, type Move } from './state';
-import { canPay } from './effects';
+import { metThisMonth, TALK_TO, lacksToMeet, whyNotBuy, type Game, type Move } from './state';
+import { canPay, CASTLE_LOCKS } from './effects';
 
 type Props = { game: Game; act: (m: Move) => void };
 type Place = Props & { at: string | null; onEnter: (id: string) => void };
@@ -36,9 +36,13 @@ export function Castle({ game, act, at, onEnter }: Place) {
   if (!who) {
     return (
       <>
-        <p className="hint">{last ? '이번 달의 만남을 마쳤습니다. 다음 달에 다시 찾아올 수 있습니다.' : '한 달에 한 명만 만날 수 있습니다. 누구를 만날까요?'}</p>
+        <p className="hint">{last ? '이번 달의 만남을 마쳤습니다. 다음 달에 다시 찾아올 수 있습니다.' : '한 달에 한 명만 만날 수 있습니다. 누구를 만날까요?'} 지금 예의범절은 {Math.floor(game.stats.예의범절)}, 화술은 {Math.floor(game.stats.화술)}입니다.{!CASTLE_LOCKS && ' 능력치가 아직 오르지 않아, 지금은 조건과 관계없이 만날 수 있습니다.'}</p>
         <div className="choices">
-          {people.map((p) => <ChoiceCard key={p.id} choice={last ? { ...p, ...(last.who === p.id ? { note: '만남' } : { locked: NEXT_MONTH }) } : p} onPick={() => onEnter(p.id)} />)}
+          {people.map((p) => {
+            const lacks = lacksToMeet(game, p.id);
+            const state = last?.who === p.id ? { note: '만남' } : { note: lacks, locked: (CASTLE_LOCKS ? lacks : undefined) ?? (last && NEXT_MONTH) };
+            return <ChoiceCard key={p.id} choice={{ ...p, ...state }} onPick={() => onEnter(p.id)} />;
+          })}
         </div>
       </>
     );

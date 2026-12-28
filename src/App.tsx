@@ -1,13 +1,13 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Background, BackgroundVariant, Controls, Panel, ReactFlow, type NodeChangeset } from '@xyflow/react';
 import {
-  actionNodes, columnNodes, endingNodes, initialEdges, logicalIdsOf, nodeIdOf, reputationNodes, ruleNodes, statNodes,
+  actionNodes, columnNodes, courtNodes, endingNodes, initialEdges, logicalIdsOf, nodeIdOf, reputationNodes, ruleNodes, statNodes,
   type AppNode,
 } from './layout';
 import { nodeTypes } from './nodes';
 
 // 부모인 상자가 안의 노드보다 배열에서 앞에 있어야 한다.
-const initialNodes: AppNode[] = [...columnNodes, ...actionNodes, ...statNodes, ...reputationNodes, ...ruleNodes, ...endingNodes];
+const initialNodes: AppNode[] = [...columnNodes, ...actionNodes, ...statNodes, ...reputationNodes, ...courtNodes, ...ruleNodes, ...endingNodes];
 // 전체를 맞추면 글자를 읽을 수 없으므로 맨 위부터 읽을 수 있는 크기로 시작한다.
 // 양 끝 줄(행동, 엔딩)의 윗부분만 맞추면 사이의 줄도 모두 들어온다.
 const initialFit = {
@@ -43,7 +43,7 @@ export default function App() {
     [],
   );
 
-  // 노드를 선택하면 행동 → 능력치 → 평가 → 판정 → 조건 → 엔딩으로 이어지는 경로만 남기고 나머지는 흐리게 한다.
+  // 노드를 선택하면 행동 → 능력치 → 평가·왕궁 대화 → 판정 → 조건 → 엔딩으로 이어지는 경로만 남기고 나머지는 흐리게 한다.
   const selectedKey = nodes.filter((n) => n.selected).map((n) => n.id).join('\n');
   const { edges, lit } = useMemo(() => {
     if (!selectedKey) return { edges: initialEdges, lit: null };
@@ -83,7 +83,7 @@ export default function App() {
       <Panel position="top-center" className="legend">
         <span className="up">증가</span>
         <span className="down">감소</span>
-        <span className="direct">이력·관계로 직접 충족</span>
+        <span className="direct">이력·관계·아이템으로 직접 충족</span>
       </Panel>
       <Controls showInteractive={false} />
     </ReactFlow>

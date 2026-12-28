@@ -34,6 +34,7 @@
 .field input { width: 58px; padding: 2px 4px; text-align: right; }
 .field em { color: #a5a5a5; font-style: normal; font-size: 12px; }
 .field.changed input { border-color: #d28e05; background: #40351c; }
+.action-card .perk { margin: 6px 0 0; }
 .rows { display: grid; gap: 7px; }
 .rows.two { grid-template-columns: 1fr 1fr; gap: 7px 20px; }
 .rows .field span { flex: 1; }
@@ -79,6 +80,7 @@
 .endings { border-spacing: 0; }
 .endings td { padding: 4px 6px; border-top: 1px solid #333; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .endings td:last-child { white-space: normal; color: #a5a5a5; }
+.endings.castle td:last-child { white-space: nowrap; color: inherit; }
 .endings .none { color: #8d8d8d; }
 .mini { display: inline-block; width: 90px; height: 8px; margin-right: 8px; }
 .mini div { height: 100%; background: #338ced; border-radius: 0 4px 4px 0; }
