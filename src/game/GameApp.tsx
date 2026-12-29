@@ -12,7 +12,7 @@ import { Castle, TalkRoom, Town } from './Outing';
 import Progress from './Progress';
 import Schedule from './Schedule';
 import Setup from './Setup';
-import { DEAD, HOME, dateOf, isFestival, isOver, isPlanned, SLOTS, TOTAL_MONTHS, load, newGame, save, step, type Game, type Move } from './state';
+import { DEAD, HOME, dateOf, gainsText, isAway, isFestival, isOver, isPlanned, SLOTS, TOTAL_MONTHS, load, newGame, save, step, type Game, type Move } from './state';
 import Status from './Status';
 import './game.css';
 
@@ -57,9 +57,10 @@ function Play({ game, act, onRestart, saved }: { game: Game; act: (m: Move) => v
   const over = isOver(game);
   const { trip } = game;
   const festival = isFestival(game);
+  const away = isAway(game);
   const date = dateOf(game, (view === 'playing' && !trip) || over ? game.month - 1 : game.month);
   const age = over && view !== 'playing' && game.month >= TOTAL_MONTHS ? 18 : date.age;
-  const diet = diets.find((d) => d.id === game.diet)!;
+  const diet = diets.find((d) => d.id === game.sim.diet)!;
 
   const inside = at && [...people, ...shops, ...contests].find((x) => x.id === at)?.label;
   let title = inside || (titles[view] ?? `${game.heroine.name}의 방`);
@@ -76,6 +77,15 @@ function Play({ game, act, onRestart, saved }: { game: Game; act: (m: Move) => v
       body = <Progress key={shown} plan={game.plan as string[]} report={report} from={shown} to={trip.slot} message="무사수행을 떠날 차례입니다." next="길을 떠난다" onDone={() => setShown(trip.slot)} />;
     } else if (game.history.at(-1)!.length) {
       body = <Progress key={shown} plan={game.history.at(-1)!} report={report} from={shown} to={SLOTS.length} message="이번 달 일정을 모두 마쳤습니다." next={next} onDone={done} />;
+    } else if (!report.contest) {
+      title = '빈 방';
+      body = (
+        <>
+          <p>딸이 없는 한 달이 지나고, 늦은 밤 문 두드리는 소리가 들렸습니다. 딸이 돌아왔습니다.</p>
+          {report.close && <p className="hint">달을 마치며: {gainsText(report.close) || '달라진 것 없음'}</p>}
+          <div className="actions"><button type="button" className="primary" onClick={done}>{next}</button></div>
+        </>
+      );
     } else {
       title = '수확제';
       body = <FestivalResult joined={report.contest!} next={next} onDone={done} />;
@@ -87,6 +97,13 @@ function Play({ game, act, onRestart, saved }: { game: Game; act: (m: Move) => v
   } else if (view === 'schedule' && festival) {
     title = inside || '수확제';
     body = <Festival game={game} at={at} onEnter={enter} onJoin={(way) => { act({ type: 'festival', contest: at!, way }); setView('playing'); }} />;
+  } else if (view === 'schedule' && away) {
+    body = (
+      <>
+        <p className="hint">딸이 집을 나가 이달에는 일정을 보낼 수 없습니다.</p>
+        <div className="actions"><button type="button" className="primary" onClick={() => { act({ type: 'month' }); setView('playing'); }}>딸을 기다린다</button></div>
+      </>
+    );
   } else if (view === 'schedule') body = <Schedule game={game} act={act} onGo={() => { act({ type: 'month' }); setShown(0); setView('playing'); }} />;
   else if (view === 'status') body = <Status game={game} />;
   else if (view === 'talk') body = <TalkRoom game={game} act={act} />;
@@ -96,8 +113,8 @@ function Play({ game, act, onRestart, saved }: { game: Game; act: (m: Move) => v
   else if (view === 'health') {
     body = (
       <>
-        <p className="hint">정한 식단은 바꿀 때까지 매달 이어집니다. 신체가 자라는 수치가 아직 없어, 지금은 능력치에 영향이 없습니다.</p>
-        <div className="choices">{diets.map((d) => <ChoiceCard key={d.id} choice={d} selected={d.id === game.diet} onPick={() => act({ type: 'diet', diet: d.id })} />)}</div>
+        <p className="hint">정한 식단은 바꿀 때까지 매달 이어지고, 식비는 달이 끝날 때 냅니다. 체력이 15보다 낮으면 저절로 든든하게 먹입니다. 살이 너무 찌면 매력이 줄고 드레스가 맞지 않습니다.</p>
+        <div className="choices">{diets.map((d) => <ChoiceCard key={d.id} choice={d} selected={d.id === game.sim.diet} onPick={() => act({ type: 'diet', diet: d.id })} />)}</div>
       </>
     );
   } else {
@@ -106,7 +123,7 @@ function Play({ game, act, onRestart, saved }: { game: Game; act: (m: Move) => v
         {game.news.map((n) => <p key={n}>{noteText[n]}</p>)}
         {game.peddler && <p>🐪 행상인이 찾아왔습니다. 이번 달에만 마을에 머뭅니다.</p>}
         {game.month === TOTAL_MONTHS - 1 && <p>마지막 달입니다. 이달이 끝날 때 입고 있는 것도 엔딩에 영향을 줍니다.</p>}
-        <p className="hint">{festival ? '수확제가 열리는 달입니다!' : isPlanned(game) ? '이번 달 일정이 정해졌습니다. 일정에서 한 달을 시작하세요.' : '무엇을 할까요?'}</p>
+        <p className="hint">{festival ? '수확제가 열리는 달입니다!' : away ? '딸이 집에 없습니다. 일정에서 한 달을 기다려 주세요.' : isPlanned(game) ? '이번 달 일정이 정해졌습니다. 일정에서 한 달을 시작하세요.' : '무엇을 할까요?'}</p>
         <div className="choices">{menu.map((m) => <ChoiceCard key={m.id} choice={festival && m.id === 'schedule' ? { ...m, label: '수확제', icon: '🎪', about: '올해 축제에서 할 일을 정한다' } : m} onPick={() => setView(m.id)} />)}</div>
       </>
     );

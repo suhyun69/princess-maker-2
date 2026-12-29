@@ -91,6 +91,10 @@
 .game .progress .failed { border-style: dashed; }
 .game .ending { display: flex; flex-direction: column; padding: 18px; text-align: center; background: var(--card); border: 1px solid var(--gold); border-radius: 8px; }
 .game .ending b { font: 700 30px 'Nanum Myeongjo', AppleMyungjo, 'Noto Serif KR', serif; color: var(--wine); }
+.game .fight { margin: 6px 0; padding: 8px 12px; background: var(--card); border: 1px solid var(--line, #0002); border-radius: 8px; }
+.game .fight summary { cursor: pointer; }
+.game .fight ol { max-height: 180px; margin: 8px 0 0; padding-left: 28px; overflow: auto; font-size: 13px; }
+.game .fight .mine { font-weight: 700; }
 
 @media (max-width: 760px) {
   .game { padding: 10px; }

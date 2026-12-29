@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { courtiers, HARP, jester, prince, TIES_MAX, TIES_START } from '../castle';
-import { allStats, defaultConfig, playerTypes, REST, type Config, type PlayerConfig, type Rules, type WorldConfig } from './config';
+import { allStats, defaultConfig, playerTypes, REST, type Config, type LifeConfig, type PlayerConfig, type Rules, type WorldConfig } from './config';
 import type { Result } from './simulate';
 
 type Update = (change: (draft: Config) => void) => void;
@@ -52,10 +52,16 @@ function ActionCard({ name, config, update, result }: { name: string; config: Co
           </div>
         ))}
         <NumberField label="스트레스" value={action.stress} base={base.stress} onChange={(x) => set((a) => { a.stress = x; })} />
-        <NumberField label="돈" unit="G" step={10} value={action.gold} base={base.gold} onChange={(x) => set((a) => { a.gold = x; })} />
+        {name !== REST && <NumberField label={action.gold < 0 || base.gold < 0 ? '하루 수업료' : '하루 일당'} unit="G" value={action.gold} base={base.gold} onChange={(x) => set((a) => { a.gold = x; })} />}
         {action.jobWeight !== undefined && (
           <NumberField label="이력 가중치" min={0} step={0.1} value={action.jobWeight} base={base.jobWeight} onChange={(x) => set((a) => { a.jobWeight = x; })} />
         )}
+        {action.age !== undefined && (
+          <NumberField label="가능한 나이" unit="세" min={10} value={action.age} base={base.age} onChange={(x) => set((a) => { a.age = x; })} />
+        )}
+        {Object.entries(action.need ?? {}).map(([stat, n]) => (
+          <NumberField key={`최소 ${stat}`} label={`${stat} ≥`} min={0} value={n} base={base.need?.[stat]} onChange={(x) => set((a) => { a.need![stat] = x; })} />
+        ))}
         <select
           value="" aria-label={`${name}에 효과 추가`}
           onChange={(e) => set((a) => { a.effects[e.target.value] = 1; })}
@@ -71,10 +77,10 @@ function ActionCard({ name, config, update, result }: { name: string; config: Co
 type RuleField = [key: keyof Rules, label: string, unit: string, min: number, max?: number, step?: number];
 const ruleGroups: { title: string; note: string; fields: RuleField[] }[] = [
   {
-    title: '스트레스', note: '스트레스가 기준을 넘으면, 넘은 만큼 행동 성공률이 떨어집니다. 실패하면 능력치와 급여를 얻지 못합니다.',
+    title: '스트레스', note: '행동 한 칸은 열흘이고 하루마다 성공을 가립니다. 스트레스가 기준을 넘으면, 넘은 만큼 성공률이 떨어집니다. 교육은 성공한 날만큼 배우고, 근무는 성공한 날만 일당을 받습니다. 열흘을 모두 성공하면 일당이 1.5배입니다. 근무는 최소 능력치도 넘어야 하고, 그 여유가 스트레스에 견주어 모자라면 모자란 만큼 더 실패합니다.',
     fields: [
       ['stressFrom', '감점 시작 스트레스', '', 0], ['stressPenalty', '1마다 떨어지는 성공률', '%p', 0, 100, 0.1],
-      ['minSuccess', '최소 성공률', '%', 0, 100],
+      ['minSuccess', '최소 성공률', '%', 0, 100], ['needStress', '스트레스 1마다 필요한 능력치 여유', '', 0, undefined, 0.1],
     ],
   },
   {
@@ -85,8 +91,8 @@ const ruleGroups: { title: string; note: string; fields: RuleField[] }[] = [
     ],
   },
   {
-    title: '불량', note: '비행지수 = 스트레스 − (도덕성과 신앙심 중 큰 값). 근무에만 영향을 줍니다.',
-    fields: [['badFrom', '불량이 되는 비행지수', '', 1], ['badPenalty', '불량일 때 근무 성공률 감소', '%p', 0, 100]],
+    title: '불량', note: '비행지수 = 스트레스 − (도덕성과 신앙심 중 큰 값). 근무에만 영향을 줍니다. 더 크게 비뚤어졌을 때의 값은 생활 탭에 있습니다.',
+    fields: [['badFrom', '불량이 되는 비행지수', '', 1], ['badPenalty', '불량일 때 근무가 실패하는 비율', '%', 0, 100]],
   },
   {
     title: '성장', note: '평가는 해당 기술 3개의 합에 배율을 곱한 값입니다. 덜 오르는 정도가 0이면 늘 같은 양이 오르고, 1이면 기술이 50일 때 절반만 오릅니다. 평가 상한을 420으로 두면 S등급(421)은 이벤트나 아이템 보너스가 있어야 합니다. 만능 계열만 등급 기준을 따로 둡니다.',
@@ -117,7 +123,7 @@ const habits: [key: Exclude<keyof PlayerConfig, 'shares'>, label: string, min: n
   ['slip', '노리는 플레이어의 실수(%)', 0, 5, '특정 엔딩을 노릴 때 목표와 상관없는 행동을 하는 비율. 엔딩 난이도에만 쓴다'],
 ];
 
-const tabs = ['행동', '왕궁', '이벤트', '규칙', '시작값', '플레이어'] as const;
+const tabs = ['행동', '왕궁', '이벤트', '생활', '규칙', '시작값', '플레이어'] as const;
 
 type WorldField = [key: keyof WorldConfig, label: string, unit: string, min: number, max?: number];
 const worldGroups: { title: string; note: string; fields: WorldField[] }[] = [
@@ -129,19 +135,38 @@ const worldGroups: { title: string; note: string; fields: WorldField[] }[] = [
     ],
   },
   {
-    title: '무사수행', note: '행동 한 칸을 쓰고 스트레스는 쌓이지 않습니다. 전투력은 전사평가와 마법평가 중 높은 쪽이고, 적힌 값과 같으면 절반을 이깁니다. 위키에는 지역의 순서만 있어 값은 가정입니다.',
+    title: '무사수행', note: '행동 한 칸을 쓰고 스트레스는 쌓이지 않습니다. 몬스터의 능력치와 싸우는 순서는 위키를 따르고, 현상범 세 명의 능력치만 가정입니다.',
     fields: [
-      ['east', '동부', '', 0], ['south', '남부', '', 0], ['north', '북부', '', 0], ['west', '서부', '', 0],
-      ['bounty', '현상범은 지역보다 +', '', 0], ['god', '무신', '', 0], ['dare', '떠나는 최소 승률', '%', 5, 95], ['trip', '유형별 플레이어가 떠나는 비율', '%', 0, 100],
-      ['yearly', '요정·엘프·마왕을 만나는 횟수(한 해)', '번', 0], ['hunt', '사냥 수입(지역마다 +)', 'G', 0], ['devil', '마왕이 올려 주는 양', '', 0], ['rich', '돈을 더 벌지 않는 소지금', 'G', 0],
+      ['foe', '상대의 체력·공격력', '배', 0], ['cast', '마법 한 번의 마법력', '', 1], ['crit', '딸의 일격 확률', '%', 0, 100],
+      ['dare', '떠나는 최소 승률', '%', 5, 95], ['trip', '유형별 플레이어가 떠나는 비율', '%', 0, 100],
+      ['yearly', '요정·엘프·마왕을 만나는 횟수(한 해)', '번', 0], ['devil', '마왕이 올려 주는 양', '', 0], ['rich', '돈을 더 벌지 않는 소지금', 'G', 0],
     ],
   },
   {
-    title: '수확제', note: '해마다 10월 한 달 동안 열리고, 대회 하나에 나갑니다. 요리는 요리×감수성÷100×운, 댄스는 매력×운 + 예술×운 + 장관 인맥이 기준을 넘으면 우승합니다. 운은 0.7~1.3입니다. 예술제는 가장 잘된 그림을 그릴 때의 예술로 미술 강사와 겨루고, 무술은 네 번 잇달아 이겨야 합니다.',
+    title: '수확제', note: '해마다 10월 한 달 동안 열리고, 대회 하나에 나갑니다. 요리는 요리×감수성÷100×운, 댄스는 매력×운 + 예술×운 + 장관 인맥이 기준을 넘으면 우승합니다. 운은 0.7~1.3입니다. 예술제는 가장 잘된 그림을 그릴 때의 예술로 미술 강사와 겨루고, 무술은 라이벌과 턴을 주고받으며 네 번 잇달아 이겨야 합니다.',
     fields: [
-      ['fightLine', '무술대회 결승 상대', '', 0], ['cookLine', '요리대회 기준', '', 0], ['danceLine', '댄스대회 기준', '', 0], ['artLine', '미술 강사의 최고점', '', 0],
+      ['cookLine', '요리대회 기준', '', 0], ['danceLine', '댄스대회 기준', '', 0], ['artLine', '미술 강사의 최고점', '', 0],
       ['fightRep', '무술 우승 평가 +', '', 0], ['cookRep', '요리 우승 가사평가 +', '', 0], ['danceRep', '댄스 우승 사교평가 +', '', 0], ['artRep', '예술제 우승 사교평가 +', '', 0],
       ['grace', '우승할 때 기품 +', '', 0], ['prize', '무술·요리·댄스 상금', 'G', 0], ['artPrize', '예술제 상금', 'G', 0], ['fightPrize', '무술 1승 상금(최대)', 'G', 0],
+    ],
+  },
+];
+
+type LifeField = [key: keyof LifeConfig, label: string, unit: string, min: number, max?: number, step?: number];
+const lifeGroups: { title: string; note: string; fields: LifeField[] }[] = [
+  {
+    title: '돈', note: '일당과 수업료는 위키의 네 단계를 따릅니다. 일당은 근무한 날, 수업료와 배우는 양은 배운 횟수에 따라 달라집니다. 수업료 배율이 1이면 원작의 하루 수업료를 열흘 치 냅니다.',
+    fields: [['tuition', '수업료 배율', '배', 0, undefined, 0.05], ['spree', '불량일 때 멋대로 쓰는 돈', 'G', 0]],
+  },
+  {
+    title: '식단과 휴식', note: '식단·휴식·대화·시설의 효과는 위키를 따릅니다. 휴식으로 풀리는 스트레스는 행동 탭의 휴식 값에 비례합니다.',
+    fields: [['pocket', '용돈으로 풀리는 스트레스', '', 0], ['healthy', '든든하게 먹이는 체력 기준', '', 0], ['care', '플레이어가 생활을 챙기는 비율', '%', 0, 100]],
+  },
+  {
+    title: '불량과 가출', note: '감수성이 기본 능력치 가운데 가장 높거나 비행지수가 높으면 가출할 수 있습니다. 가출한 달에는 행동하지 못합니다.',
+    fields: [
+      ['heavyFrom', '크게 비뚤어진 비행지수', '', 1], ['badHeavy', '크게 비뚤어졌을 때 근무 실패', '%', 0, 100], ['barFrom', '근무를 가려 받는 비행지수', '', 1],
+      ['runSense', '감수성이 가장 높을 때 가출', '%', 0, 100], ['runBad', '비행지수가 높을 때 가출', '%', 0, 100],
     ],
   },
 ];
@@ -250,6 +275,21 @@ export default function Settings({ config, update, result }: { config: Config; u
             </div>
           </section>
         ))}
+        {tab === '생활' && lifeGroups.map((g) => (
+          <section key={g.title}>
+            <h3>{g.title}</h3>
+            <p className="note">{g.note}</p>
+            <div className="rows">
+              {g.fields.map(([key, label, unit, min, max, step]) => (
+                <NumberField
+                  key={key} label={label} unit={unit} min={min} max={max} step={step}
+                  value={config.life[key]} base={defaultConfig.life[key]}
+                  onChange={(n) => update((d) => { d.life[key] = n; })}
+                />
+              ))}
+            </div>
+          </section>
+        ))}
         {tab === '규칙' && ruleGroups.map((g) => (
           <section key={g.title}>
             <h3>{g.title}</h3>
@@ -267,13 +307,13 @@ export default function Settings({ config, update, result }: { config: Config; u
         ))}
         {tab === '시작값' && (
           <section>
-            <h3>10세 능력치</h3>
-            <p className="note">혈액형(A·B·O·AB)은 플레이마다 고르게 나뉘고, 문서에 적힌 월별 효과를 그대로 적용합니다.</p>
+            <h3>별자리에 더하는 값</h3>
+            <p className="note">10세 능력치는 생일의 별자리로 정해지고, 여기 적은 값을 더합니다. 생일과 혈액형(A·B·O·AB)은 플레이마다 고르게 나뉘고, 혈액형은 문서에 적힌 월별 효과를 그대로 적용합니다.</p>
             <div className="rows two">
               {allStats.map((s) => (
                 <NumberField
-                  key={s} label={s} min={0} value={config.start[s]} base={defaultConfig.start[s]}
-                  onChange={(n) => update((d) => { d.start[s] = n; })}
+                  key={s} label={s} value={config.startBonus[s]} base={defaultConfig.startBonus[s]}
+                  onChange={(n) => update((d) => { d.startBonus[s] = n; })}
                 />
               ))}
               <NumberField

@@ -1,10 +1,11 @@
 // 게임 상태와 진행. 화면을 모르며, '현재 상태 + 선택 → 다음 상태'만 계산한다. 수치와 규칙은 engine.ts를 거쳐 시뮬레이션의 것을 쓴다.
 
 import { jester, prince } from '../castle';
+import { FULL_BONUS, RESTS, STUDY_NAMES } from '../../wiki/시뮬레이션/실행/life.mjs';
 import type { Trip as Goal } from '../../wiki/시뮬레이션/실행/world.mjs';
-import { conditionOf, costOf, dies, drillsOf, countOf, finish, meetable, monthly, relax, visit, work, JESTER, tieGain, type Condition, type Play } from '../studio/simulate';
-import { canSchedule, diets, type DietId } from './choices';
-import { birth, isSim, rules, run, statsOf, thaw, world, type Gains, type Sim, type Stats } from './engine';
+import { conditionOf, costOf, dies, doneOf, countOf, finish, levelOf, meetable, monthly, relax, reliefOf, successOf, visit, work, JESTER, tieGain, type Condition, type Play } from '../studio/simulate';
+import { canSchedule, diets, restKind } from './choices';
+import { birth, isSim, life, rules, run, statsOf, thaw, world, type Gains, type Sim, type Stats } from './engine';
 import { ADVENTURE, contests, FESTIVAL_MONTH, goalId, goalOf, josa, regionOf, regions, STROLL, TRIP_LOST } from './events';
 import { itemOf, items, people, shops, talks, topics, wearKinds } from './places';
 
@@ -20,8 +21,8 @@ export type Plan = (string | null)[];
 /** 대화·성·마을·수확제·무사수행에서 한 일. who는 만난 상대나 들른 곳 */
 type Visit = 'talk' | 'castle' | 'town';
 export type Encounter = { month: number; place: Visit | 'festival' | 'trip'; who: string; choice: string; /** 달라진 것 */ got?: string };
-/** 일정 한 칸의 결과. poor는 수업료가 모자라 쉰 것 */
-export type Outcome = Gains & { action: string; win: boolean; poor?: boolean; text?: string };
+/** 일정 한 칸의 결과. days는 열흘 가운데 성공한 날, poor는 돈이 모자라 쉰 것 */
+export type Outcome = Gains & { action: string; win: boolean; days?: number; poor?: boolean; text?: string };
 /** result가 있으면 할 일을 마치고 집으로 돌아가기 전이다. */
 export type Trip = { slot: number; region: string | null; result: Outcome | null };
 export type Report = {
@@ -29,6 +30,8 @@ export type Report = {
   outcomes: Outcome[];
   /** 달이 끝나며 일어난 일 */
   notes: string[];
+  /** 식비처럼 달이 끝나며 달라진 것 */
+  close?: Gains;
   contest?: Gains & { id: string; way: string; won: boolean; rounds: number };
 };
 export type Game = {
@@ -39,13 +42,10 @@ export type Game = {
   sim: Sim;
   /** sim에서 계산한 지금의 능력치와 평가 */
   stats: Stats;
-  /** cm, kg. 자라는 수치가 아직 없어 그대로다. */
-  body: { height: number; weight: number };
-  diet: DietId;
   plan: Plan;
   /** 떠나 있는 무사수행. 일정의 slot번째 칸이며, 돌아와야 달이 넘어간다. */
   trip: Trip | null;
-  /** 달마다 한 일정. 수확제가 열린 달은 비어 있다. */
+  /** 달마다 한 일정. 수확제가 열리거나 가출한 달은 비어 있다. */
   history: string[][];
   encounters: Encounter[];
   /** 이번 달이 시작할 때 일어난 일 */
@@ -63,9 +63,9 @@ export const daysIn = (month: number) => [31, 29, 31, 30, 31, 30, 31, 31, 30, 31
 
 /** seed가 같으면 타고난 재능과 앞으로의 운이 같다. */
 export function newGame(heroine: Heroine, seed = Math.floor(Math.random() * 2 ** 31)): Game {
-  const sim = birth(heroine.blood, seed);
+  const sim = birth({ month: heroine.birthMonth, day: heroine.birthDay, blood: heroine.blood }, seed);
   return openMonth({
-    heroine, month: 0, sim, stats: statsOf(thaw(sim)), body: { height: 138, weight: 33 }, diet: 'normal', plan: emptyPlan(), trip: null,
+    heroine, month: 0, sim, stats: statsOf(thaw(sim)), plan: emptyPlan(), trip: null,
     history: [], encounters: [], news: [], peddler: false, report: null, ending: null,
   });
 }
@@ -76,6 +76,8 @@ export const dateOf = ({ heroine }: Game, month: number) => {
 };
 export const isOver = (g: Game) => g.ending !== null;
 export const isFestival = (g: Game, month = g.month) => dateOf(g, month).month === FESTIVAL_MONTH;
+/** 딸이 집을 나가 이달에는 아무것도 할 수 없는지 */
+export const isAway = (g: Game) => g.sim.away && !isFestival(g);
 /** 수확제를 빼고 가장 최근에 보낸 달의 일정 */
 export const lastPlan = (g: Game) => g.history.findLast((m) => m.length > 0);
 export const isPlanned = (g: Game) => g.plan.every((p) => p !== null);
@@ -83,7 +85,7 @@ export const isPlanned = (g: Game) => g.plan.every((p) => p !== null);
 export type Move =
   | { type: 'plan'; slot: number; action: string | null }
   | { type: 'repeat' }
-  | { type: 'diet'; diet: DietId }
+  | { type: 'diet'; diet: string }
   | { type: 'meet'; place: Visit; who: string; choice: string }
   | { type: 'buy' | 'sell' | 'wear' | 'takeOff'; item: string }
   | { type: 'festival'; contest: string; way: string }
@@ -139,13 +141,40 @@ export const whyNotBuy = (g: Game, id: string): string | undefined => {
   if (owns(g, id) && (itemOf(id).kind === '계절' || !ask(g, (p) => world.canHold(p, id)))) return '가지고 있음';
   return g.sim.gold < priceOf(g, id) ? '소지금 부족' : undefined;
 };
-export const whyNotWear = (g: Game, id: string) => ((itemOf(id).age ?? 0) > dateOf(g, g.month).age ? `${itemOf(id).age}세부터` : undefined);
+export const whyNotWear = (g: Game, id: string) =>
+  ((itemOf(id).age ?? 0) > dateOf(g, g.month).age ? `${itemOf(id).age}세부터` : ask(g, (p) => world.oldEnough(p, id)) ? undefined : '몸에 맞지 않음');
 export const sellPrice = (id: string) => Math.floor((itemOf(id).price ?? 0) / 2);
-/** 이 행동을 할 때 드는 돈(−)이나 버는 돈(+). 교육비에는 인맥 할인을 적용한다. */
+/** 이 행동을 할 때 드는 돈(−)이나 열흘을 모두 성공하면 버는 돈(+). 교육비에는 인맥 할인을 적용한다. */
 export const goldOf = (g: Game, action: string): number => {
-  if (action === rules.rest.name) return rules.rest.gold;
+  const kind = restKind(action);
+  if (kind) return ask(g, (p) => life.restOf(p, kind, reliefOf(rules)).gold);
   const move = rules.moves.find((m) => m.name === action);
-  return move ? ask(g, (p) => costOf(rules, p, move)) : 0;
+  return move ? ask(g, (p) => costOf(rules, p, move) * (move.gold > 0 ? FULL_BONUS : 1)) : 0;
+};
+/** 교육의 단계나 일당의 단계 */
+export const levelName = (g: Game, action: string): string | undefined => {
+  const move = rules.moves.find((m) => m.name === action);
+  if (!move?.gold) return undefined;
+  const level = ask(g, (p) => levelOf(p, move));
+  return move.job ? `일당 ${level + 1}단계` : STUDY_NAMES[level];
+};
+
+/** 이 일정을 고를 수 없는 이유. 고를 수 있으면 undefined */
+const when: Record<string, string> = { well: '건강할 때만', sick: '아플 때만', bad: '비뚤어졌을 때만' };
+export const whyNotPlan = (g: Game, action: string): string | undefined => {
+  const kind = restKind(action);
+  if (kind) return RESTS[kind].when === life.stateOf(conditionNow(g)) ? undefined : when[RESTS[kind].when];
+  const move = rules.moves.find((m) => m.name === action);
+  if (!move) return undefined;
+  if (dateOf(g, g.month).age < move.age) return `${move.age}세부터`;
+  if (ask(g, (p) => life.barred(p, action))) return '행실 때문에 받아 주지 않음';
+  const lacks = Object.entries(rules.config.actions[action].need ?? {}).filter(([stat, n]) => g.stats[stat] < n);
+  return lacks.length ? `${lacks.map(([stat, n]) => `${stat} ${n}`).join(', ')} 필요` : undefined;
+};
+/** 지금 하면 하루하루 성공할 확률(%). 휴식과 무사수행에는 없다. */
+export const oddsOf = (g: Game, action: string): number | undefined => {
+  const move = rules.moves.find((m) => m.name === action);
+  return move && ask(g, (p) => successOf(rules, p, move, conditionOf(rules, p)));
 };
 
 // ── 한 달 ──
@@ -157,9 +186,11 @@ function openMonth(g: Game): Game {
     // 수확제가 열리는 달은 세지 않는다. 시뮬레이션의 달 번호와 같다.
     p.month = Math.max(1, g.month + 1 - festivals);
     p.age = age;
+    // 가출했더라도 수확제에는 돌아온다.
+    if (isFestival(g)) p.away = false;
     // 첫 달에는 계절 옷을 살 틈이 없었으므로 더위와 추위를 겪지 않는다.
-    world.open(p, { birthday: g.month > 0 && g.month % 12 === 0, summer: g.month > 0 && month === 8, winter: g.month > 0 && month === 2, newYear: month === 1, father: month === 3 }, drillsOf(rules, p), false);
-    return !isFestival(g) && world.peddlerComes(p);
+    world.open(p, { birthday: g.month > 0 && g.month % 12 === 0, summer: g.month > 0 && month === 8, winter: g.month > 0 && month === 2, newYear: month === 1, father: month === 3, festival: isFestival(g) }, doneOf(rules, p), false);
+    return !isFestival(g) && !p.away && world.peddlerComes(p);
   });
   return { ...next, news: gains.notes, peddler };
 }
@@ -168,23 +199,29 @@ function nextMonth(g: Game, done: string[], ending: string | null): Game {
   if (ending) return { ...next, ending };
   return next.month >= TOTAL_MONTHS ? { ...next, ending: ask(next, (p) => finish(rules, p)) } : openMonth(next);
 }
+/** 돈이 없을 때 쉬는 방법 */
+const freeRest: Record<string, string> = { well: 'free', sick: 'nurse', bad: 'watch' };
 /** 일정의 from번째 칸부터 한다. 무사수행을 만나면 멈추고, 끝까지 하면 달을 마친다. */
 function goOn(g: Game, from: number): Game {
   if (from >= SLOTS.length) {
     const [next, gains, dead] = act(g, (p) => {
       monthly(rules, p);
       world.paint(p, countOf(rules, p, '미술 교육'));
+      life.close(p);
       return dies(rules, p);
     });
-    return nextMonth({ ...next, report: { ...g.report!, notes: gains.notes } }, g.plan as string[], dead ? DEAD : null);
+    return nextMonth({ ...next, report: { ...g.report!, notes: gains.notes, close: { ...gains, notes: [] } } }, isAway(g) ? [] : (g.plan as string[]), dead ? DEAD : null);
   }
   const action = g.plan[from]!;
   if (action === ADVENTURE) return { ...g, trip: { slot: from, region: null, result: null } };
   const [next, gains, how] = act(g, (p) => {
     const pick = rules.moves.findIndex((m) => m.name === action);
-    const poor = pick >= 0 && p.gold + Math.min(0, costOf(rules, p, rules.moves[pick])) < 0;
-    if (pick < 0 || poor) { relax(rules, p); return { win: true, poor }; }
-    return { win: work(rules, p, pick, g.report!.condition), poor };
+    const kind = restKind(action);
+    const cost = kind ? life.restOf(p, kind, reliefOf(rules)).gold : Math.min(0, costOf(rules, p, rules.moves[pick]));
+    const poor = p.gold + cost < 0;
+    if (kind || poor) { relax(rules, p, kind && !poor ? kind : freeRest[life.stateOf(g.report!.condition)]); return { win: true, poor }; }
+    const days = work(rules, p, pick, g.report!.condition);
+    return { win: days > 0, days, poor };
   });
   return goOn(report(next, { action, ...how, ...gains }), from + 1);
 }
@@ -212,8 +249,16 @@ export const contestOdds = (g: Game, id: string): number | undefined => {
   return index === undefined ? undefined : ask(g, (p) => world.contestOf(p, index).chance);
 };
 export const whyNotJoin = (g: Game, id: string): string | undefined =>
-  id === 'ball' && !Object.keys(g.sim.items).some((n) => itemOf(n).kind === '의상') ? '드레스가 있어야 함'
+  id === 'ball' && !ask(g, (p) => world.hasDress(p)) ? '입을 드레스가 없음'
     : id === 'painting' && !g.sim.works ? '낼 그림이 없음' : undefined;
+
+// ── 대화와 시설 ──
+const serviceOf = (shop: string, id: string) => shops.find((s) => s.id === shop)?.services?.find((s) => s.id === id);
+export const allowance = (g: Game) => ask(g, (p) => life.allowanceOf(p));
+export const whyNotTalk = (g: Game, id: string) => (id === 'allowance' && g.sim.gold < allowance(g) ? '소지금 부족' : undefined);
+export const costOfUse = (g: Game, use: string) => ask(g, (p) => life.costOfFacility(p, use));
+export const whyNotUse = (g: Game, use: string): string | undefined =>
+  (!ask(g, (p) => life.canUse(p, use)) ? '아픈 곳이 없음' : g.sim.gold < costOfUse(g, use) ? '소지금 부족' : undefined);
 
 export function step(g: Game, move: Move): Game {
   if (isOver(g)) return g;
@@ -221,17 +266,23 @@ export function step(g: Game, move: Move): Game {
   if (g.trip) return g;
   switch (move.type) {
     case 'plan':
-      if (isFestival(g) || (move.action !== null && !canSchedule(move.action))) return g;
+      if (isFestival(g) || isAway(g) || (move.action !== null && (!canSchedule(move.action) || whyNotPlan(g, move.action)))) return g;
       return { ...g, plan: g.plan.map((p, i) => (i === move.slot ? move.action : p)) };
     case 'repeat': {
       const last = lastPlan(g);
-      return last && !isFestival(g) ? { ...g, plan: [...last] } : g;
+      return last && !isFestival(g) && !isAway(g) ? { ...g, plan: last.map((a) => (whyNotPlan(g, a) ? null : a)) } : g;
     }
     case 'diet':
-      return { ...g, diet: move.diet };
+      return diets.some((d) => d.id === move.diet) ? act(g, (p) => { p.diet = move.diet; })[0] : g;
     case 'meet': {
-      if (!isEncounter(move) || metThisMonth(g, move.place, move.who)) return g;
-      if (move.place !== 'castle') return meet(g, move.place, move.who, move.choice);
+      if (isAway(g) || !isEncounter(move) || metThisMonth(g, move.place, move.who)) return g;
+      if (move.place !== 'castle') {
+        const use = move.place === 'town' ? serviceOf(move.who, move.choice)?.use : undefined;
+        if (move.place === 'talk' ? whyNotTalk(g, move.choice) : use && whyNotUse(g, use)) return g;
+        if (move.place === 'town' && !use) return meet(g, 'town', move.who, move.choice);
+        const [next, gains] = act(g, (p) => (use ? life.facility(p, use) : life.talk(p, move.choice)));
+        return meet(next, move.place, move.who, move.choice, gainsText(gains) || '달라진 것 없음');
+      }
       // 계산과 같이 수확제가 열리는 달에는 왕궁에 가지 않는다.
       if (isFestival(g) || lacksToMeet(g, move.who)) return g;
       const i = seat(move.who);
@@ -279,43 +330,36 @@ export function step(g: Game, move: Move): Game {
       return nextMonth({ ...meet(next, 'festival', move.contest, move.way), report: { condition: { sick: false, bad: false }, outcomes: [], notes: [], contest } }, [], null);
     }
     case 'month':
-      if (!isPlanned(g) || isFestival(g)) return g;
-      return goOn({ ...g, report: { condition: conditionNow(g), outcomes: [], notes: [] } }, 0);
+      if ((!isPlanned(g) && !isAway(g)) || isFestival(g)) return g;
+      return goOn({ ...g, report: { condition: conditionNow(g), outcomes: [], notes: [] } }, isAway(g) ? SLOTS.length : 0);
   }
 }
 export const conditionNow = (g: Game): Condition => ask(g, (p) => conditionOf(rules, p));
 export const changesText = (changes: Gains['changes']) => changes.map(([name, n]) => `${name} ${n > 0 ? '+' : '−'}${Math.abs(n)}`);
 
-/** 키에 견준 몸무게로 정한다. 자라는 나이라 기준도 나이에 따라 올라간다(임의로 정한 값). */
-export function bodyOf(g: Game) {
-  const { height, weight } = g.body;
-  const years = Math.min(g.month, TOTAL_MONTHS) / 12;
-  const index = weight / (height / 100) ** 2;
-  const shape = index < 14 + years * 0.45 ? '마름' : index > 20.5 + years * 0.5 ? '통통' : '보통';
-  /** 옷 사이즈는 키를 10cm 단위로 올린 호수이고, 통통하면 한 치수 크게 입는다. */
-  return { height, weight, shape, size: Math.ceil(height / 10) * 10 + (shape === '통통' ? 10 : 0) };
-}
+/** 달라진 것을 한 줄로 */
+export const gainsText = ({ gold, changes, items: got }: Gains) =>
+  [gold ? `${gold > 0 ? '+' : '−'}${Math.abs(gold).toLocaleString()}G` : '', ...changesText(changes), ...got.map((n) => josa(`${n}을(를) 얻음`))].filter(Boolean).join(', ');
 
-const STORAGE = 'princess-game-2';
+const STORAGE = 'princess-game-3';
 const isObject = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
 const within = (x: unknown, min: number, max: number): x is number => typeof x === 'number' && Number.isFinite(x) && x >= min && x <= max;
 const isTexts = (x: unknown): x is string[] => Array.isArray(x) && x.every((t) => typeof t === 'string');
 const isGains = (x: unknown) => isObject(x) && within(x.gold, -Infinity, Infinity) && isTexts(x.items) && isTexts(x.notes)
+  && (x.fights === undefined || (Array.isArray(x.fights) && x.fights.every((f) => isObject(f) && typeof f.foe === 'string' && typeof f.how === 'string' && Array.isArray(f.log))))
   && Array.isArray(x.changes) && x.changes.every((c) => Array.isArray(c) && typeof c[0] === 'string' && typeof c[1] === 'number');
 const isOutcome = (x: unknown) => isObject(x) && canSchedule(x.action) && typeof x.win === 'boolean' && isGains(x);
-const isReport = (x: unknown) => isObject(x) && isObject(x.condition) && Array.isArray(x.outcomes) && x.outcomes.every(isOutcome) && isTexts(x.notes)
+const isReport = (x: unknown) => isObject(x) && isObject(x.condition) && Array.isArray(x.outcomes) && x.outcomes.every(isOutcome) && isTexts(x.notes) && (x.close === undefined || isGains(x.close))
   && (x.contest === undefined || (isObject(x.contest) && isGains(x.contest) && isEncounter({ place: 'festival', who: x.contest.id as string, choice: x.contest.way as string })));
 
 /** 저장된 값이 조금이라도 어긋나면 쓰지 않는다. 능력치는 계산 상태에서 다시 구한다. */
 export function restore(raw: unknown): Game | null {
-  if (!isObject(raw) || !isObject(raw.heroine) || !isObject(raw.body)) return null;
-  const { heroine: h, body, plan, history, month, sim, diet, encounters, trip, news, report, ending } = raw;
+  if (!isObject(raw) || !isObject(raw.heroine)) return null;
+  const { heroine: h, plan, history, month, sim, encounters, trip, news, report, ending } = raw;
   const whole = (x: unknown, min: number, max: number) => within(x, min, max) && Number.isInteger(x);
   const ok = typeof h.name === 'string' && h.name.trim() !== ''
     && whole(h.birthMonth, 1, 12) && whole(h.birthDay, 1, daysIn(h.birthMonth as number)) && bloods.some((b) => b === h.blood)
     && whole(month, 0, TOTAL_MONTHS) && isSim(sim) && Object.keys(sim.items).every((n) => items.some((i) => i.id === n))
-    && within(body.height, 50, 250) && within(body.weight, 10, 200)
-    && diets.some((d) => d.id === diet)
     && Array.isArray(plan) && plan.length === SLOTS.length && plan.every((p) => p === null || canSchedule(p))
     && Array.isArray(history) && history.length === month
     && history.every((m) => Array.isArray(m) && (m.length === SLOTS.length || m.length === 0) && m.every(canSchedule))

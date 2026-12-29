@@ -13,8 +13,8 @@ import { effectiveCount, groupOfEnding, type Result } from './simulate';
 import './studio.css';
 
 const STORAGE = 'balance-studio';
-/** 2부터 한 달 행동 수의 기본값이 3이고, 4부터 등급별 목표가 S·A·B·C·D로 나뉘었고, 5부터 B·C·D 목표가, 6부터 아이템·이벤트를 넣으면서 S 목표가 바뀌었다. */
-const VERSION = 6;
+/** 2부터 한 달 행동 수의 기본값이 3이고, 4부터 등급별 목표가 S·A·B·C·D로 나뉘었고, 5부터 B·C·D 목표가, 6부터 아이템·이벤트를 넣으면서 S 목표가 바뀌었고, 7부터 별자리·생활·전투가 들어갔다. */
+const VERSION = 7;
 const defaults = sanitize(null);
 /** 밸런스 점검의 목표에 맞춰 여러 조합을 시뮬레이션해 찾은 수치 */
 const recommended = sanitize(recommendedFile);

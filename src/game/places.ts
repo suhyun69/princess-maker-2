@@ -8,9 +8,9 @@ import type { Choice } from './choices';
 export type Talk = Choice & { replies: string[] };
 
 export const talks: Talk[] = [
-  { id: 'kind', label: '다정하게 말을 건다', icon: '😊', about: '요즘 어떻게 지내는지 묻는다', replies: ['아버지랑 이야기하니까 기분이 좋아요.', '오늘 있었던 일, 다 들려드릴게요!', '저 요즘 조금 자란 것 같지 않아요?'] },
-  { id: 'strict', label: '엄하게 타이른다', icon: '😠', about: '고쳤으면 하는 점을 말한다', replies: ['네… 앞으로 조심할게요.', '알겠어요. 다시 해 볼게요.', '저도 노력하고 있단 말이에요.'] },
-  { id: 'allowance', label: '용돈을 준다', icon: '🪙', about: '갖고 싶은 것을 사라고 한다', replies: ['와, 고맙습니다! 아껴 쓸게요.', '정말요? 뭘 살지 벌써 고민돼요.', '이번엔 저금할래요.'] },
+  { id: 'kind', label: '다정하게 말을 건다', icon: '😊', about: '요즘 어떻게 지내는지 묻는다. 아버지와 가까워진다', replies: ['아버지랑 이야기하니까 기분이 좋아요.', '오늘 있었던 일, 다 들려드릴게요!', '저 요즘 조금 자란 것 같지 않아요?'] },
+  { id: 'strict', label: '엄하게 타이른다', icon: '😠', about: '비뚤어졌을 때는 마음을 다잡지만, 평소에는 멀어지고 아플 때는 상처가 된다', replies: ['네… 앞으로 조심할게요.', '알겠어요. 다시 해 볼게요.', '저도 노력하고 있단 말이에요.'] },
+  { id: 'allowance', label: '용돈을 준다', icon: '🪙', about: '갖고 싶은 것을 사라고 한다. 건강할 때는 스트레스가 풀린다', replies: ['와, 고맙습니다! 아껴 쓸게요.', '정말요? 뭘 살지 벌써 고민돼요.', '이번엔 저금할래요.'] },
 ];
 
 export type Person = Choice & { greeting: string; story: string };
@@ -44,12 +44,12 @@ export type Item = Choice & { kind: Kind; price?: number; age?: number; peddler?
 const icons: Record<string, string> = {
   곤봉: '🏏', '구리 검': '🗡️', '철제 단검': '🗡️', '철제 장검': '⚔️', 양손철검: '⚔️', '미스릴 검': '🗡️', 동방도: '🗡️', '은사의 검': '🏅', '발키리의 검': '🪽', '무신의 검': '🔥',
   책: '📕', 인형: '🧸', 시집: '📖', 찻잔: '🫖', '귀부인의 반지': '💍', '명장의 붓': '🖌️', '왕가의 하프': '🪕', '요정의 꿀': '🍯', '칠흑의 비늘': '🖤', '얼음의 조각': '🧊', '은색 모피': '🐺', '드래곤의 이빨': '🦷',
-  '아버지의 지팡이': '🪄', '아버지의 소드': '🗡️', '아버지의 드레스': '👗', '정령의 반지': '💍', '유니콘의 뿔피리': '🦄', '악마의 펜던트': '😈', '비너스의 목걸이': '📿', '인어의 눈물': '💧',
+  '아버지의 지팡이': '🪄', '아버지의 소드': '🗡️', '아버지의 드레스': '👗', '정령의 반지': '💍', '유니콘의 뿔피리': '🦄', '악마의 펜던트': '😈', '비너스의 목걸이': '📿', '인어의 눈물': '💧', '고양이의 눈': '🐈', '고대의 우유': '🥛',
 };
 const kindIcons: Record<string, string> = { 무기: '⚔️', 갑옷: '🛡️', 의상: '👗', 소지: '🎁', 이벤트: '✨' };
 const uses: Record<string, string> = {
   '정령의 반지': '서부의 오아시스에 가져간다', '유니콘의 뿔피리': '동부의 숲에서 분다', '악마의 펜던트': '서부의 악마의 동굴에 가져간다',
-  '비너스의 목걸이': '생일마다 기품·매력·감수성이 나이만큼 오른다', '인어의 눈물': '쉴 때 바다에서 인어를 만난다',
+  '비너스의 목걸이': '기품·매력 +20. 생일마다 기품·매력·감수성이 나이만큼 오른다', '인어의 눈물': '바다로 바캉스를 가면 인어를 만난다', '고양이의 눈': '북부나 서부로 떠나면 고양이 요정을 만난다', '고대의 우유': '마시면 몸무게가 1kg 줄어든다',
 };
 export const signed = (n: number) => `${n > 0 ? '+' : '−'}${Math.abs(n)}`;
 const effects = (o: Record<string, number> = {}) => Object.entries(o).map(([k, n]) => `${k} ${signed(n)}`);
@@ -66,33 +66,34 @@ export const items: Item[] = [
 ];
 export const itemOf = (id: string): Item => items.find((i) => i.id === id)!;
 
-/** services는 위키에 효과가 정해져 있지 않아 값을 받지 않고 이야기만 나온다. */
-export type Shop = Choice & { sells?: Kind[]; peddler?: boolean; services?: Talk[] };
+/** services의 use는 계산(life.mjs)에서 쓰는 시설의 이름이다. 없으면 값을 받지 않고 이야기만 나온다. */
+export type Service = Talk & { use?: string };
+export type Shop = Choice & { sells?: Kind[]; peddler?: boolean; services?: Service[] };
 export const shops: Shop[] = [
   { id: 'armory', label: '무기점', icon: '⚒️', about: '무기와 갑옷을 판다', sells: ['무기', '갑옷'] },
   { id: 'tailor', label: '의상점', icon: '🧵', about: '드레스와 계절 옷을 판다', sells: ['의상', '계절'] },
   { id: 'general-store', label: '잡화점', icon: '🏺', about: '가지고만 있어도 좋은 물건을 판다', sells: ['소지'] },
   { id: 'peddler', label: '행상인', icon: '🐪', about: '이번 달에만 머물며, 하나만 판다', peddler: true },
   {
-    id: 'restaurant', label: '식당', icon: '🍽️', about: '함께 외식을 한다',
+    id: 'restaurant', label: '식당', icon: '🍽️', about: '함께 외식을 한다. 무엇을 먹어도 체력 +15, 몸무게 +1.2kg',
     services: [
-      { id: 'soup', label: '따뜻한 수프', icon: '🥣', about: '속이 편한 채소 수프', replies: ['몸이 따뜻해졌어요.'] },
-      { id: 'roast', label: '고기구이', icon: '🍗', about: '큼직하게 구운 고기', replies: ['배불러요! 정말 맛있었어요.'] },
-      { id: 'cake', label: '딸기 케이크', icon: '🍰', about: '생일에 어울리는 단맛', replies: ['한 입만 더… 아니, 두 입만요!'] },
+      { id: 'soup', label: '따뜻한 수프', icon: '🥣', about: '속이 편한 채소 수프', use: 'restaurant', replies: ['몸이 따뜻해졌어요.'] },
+      { id: 'roast', label: '고기구이', icon: '🍗', about: '큼직하게 구운 고기', use: 'restaurant', replies: ['배불러요! 정말 맛있었어요.'] },
+      { id: 'cake', label: '딸기 케이크', icon: '🍰', about: '생일에 어울리는 단맛', use: 'restaurant', replies: ['한 입만 더… 아니, 두 입만요!'] },
     ],
   },
   {
     id: 'chapel', label: '교회', icon: '⛪', about: '조용히 마음을 가다듬는다',
     services: [
       { id: 'pray', label: '기도한다', icon: '🙏', about: '잠시 눈을 감는다', replies: ['마음이 차분해졌어요.'] },
-      { id: 'donate', label: '기부한다', icon: '💝', about: '어려운 이웃을 돕는다', replies: ['누군가에게 도움이 되면 좋겠어요.'] },
+      { id: 'donate', label: '기부한다', icon: '💝', about: '어려운 이웃을 돕는다. 업보 −10', use: 'chapel', replies: ['누군가에게 도움이 되면 좋겠어요.'] },
     ],
   },
   {
     id: 'clinic', label: '병원', icon: '🩺', about: '몸 상태를 살핀다',
     services: [
       { id: 'checkup', label: '진찰을 받는다', icon: '📋', about: '아픈 곳이 없는지 본다', replies: ['의사 선생님이 푹 자는 게 최고래요.'] },
-      { id: 'medicine', label: '약을 짓는다', icon: '💊', about: '기운을 돋우는 약', replies: ['으, 써요… 그래도 다 먹었어요.'] },
+      { id: 'medicine', label: '약을 짓는다', icon: '💊', about: '스트레스를 체력 아래로 내린다. 아플수록 비싸다', use: 'clinic', replies: ['으, 써요… 그래도 다 먹었어요.'] },
     ],
   },
 ];

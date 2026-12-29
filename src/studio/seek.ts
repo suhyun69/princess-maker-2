@@ -7,7 +7,7 @@ import { jobOrder } from './judge';
 import { endingGroups } from '../endings';
 import { reputationSkills } from '../stats';
 import type { Value } from '../../wiki/시뮬레이션/실행/world.mjs';
-import { after, canMeet, compile, costOf, indexOf, JESTER, meetForTies, pickWeighted, play, quantities, REPUTATION_AT, seeded, type Play } from './simulate';
+import { after, canMeet, compile, costOf, fitOf, gainOf, indexOf, JESTER, meetForTies, pickWeighted, play, quantities, REPUTATION_AT, seeded, type Play } from './simulate';
 
 export const seekable = endingGroups.flatMap((g) => g.endings.map((e) => e.id)).filter((id) => id !== 'X01');
 
@@ -23,11 +23,19 @@ type Range = {
 };
 
 const ART = indexOf.예술;
+const SENSE = indexOf.감수성;
+const basics = ['체력', '근력', '지능', '기품', '매력', '도덕성', '신앙심'].map((q) => indexOf[q]);
 const otherSkills = Object.values(reputationSkills).flat().filter((s) => s !== '예술').map((s) => indexOf[s]);
 const gradeRange: Record<string, [number, number]> = {
   S: [421, Infinity], A: [381, 420], B: [311, 380], C: [211, 310], D: [0, 210],
 };
 const MARGIN = 5;
+/** 가출하지 않게 감수성보다 높여 두는 폭 */
+const ROOM = 15;
+/** 근무를 준비할 때 견딜 생각을 하는 스트레스 */
+const STRESS_ROOM = 40;
+/** 근무의 조건을 갖추는 일을 그 근무를 하는 것에 견준 가치 */
+const PREPARE = 0.8;
 
 type Plan = (v: Float64Array, r: Range, rules: Pick<Rules, 'evenS' | 'evenA' | 'evenB' | 'evenC'>) => void;
 const lo = (r: Range, q: string, n: number) => { r.lo[indexOf[q]] = n; };
@@ -123,17 +131,20 @@ const plans: Record<string, Plan> = {
   F06: lead('전사평가', 'C'),
   F07: lead('전사평가', 'C', (_, r) => immoral(r, 30)),
   F08: lead('전사평가', 'B', (_, r) => immoral(r, 30)),
-  G01: lead('마법평가', 'S', (v, r) => { lo(r, '도덕성', 55); sensitive(v, r); }),
+  G01: lead('마법평가', 'S', (v, r) => { lo(r, '도덕성', 55); if (get(v, '마법평가') >= 280) sensitive(v, r); }),
   G02: lead('마법평가', 'S', (v, r) => { lo(r, '도덕성', 55); rational(v, r); }),
-  G03: lead('마법평가', 'A', (_, r) => lo(r, '도덕성', 55)),
+  // 도덕성은 필요한 만큼만 올리고, 항마력도 함께 오르는 신학으로 신앙심을 올린다.
+  G03: lead('마법평가', 'A', (_, r) => { lo(r, '도덕성', 55); hi(r, '도덕성', 120); }),
   G04: lead('마법평가', 'A', (_, r) => immoral(r, 50)),
   G05: lead('마법평가', 'B'), G06: lead('마법평가', 'C'),
   G07: lead('마법평가', 'D', (_, r) => lo(r, '기품', 105)),
   G08: lead('마법평가', 'D', (_, r) => hi(r, '기품', 95)),
-  S01: lead('사교평가', 'S', (_, r) => hi(r, '매력', 490)),
+  // S등급의 보너스는 댄스대회에서 얻으므로 우승할 만큼 매력을 올린다.
+  S01: lead('사교평가', 'S', (_, r) => { lo(r, '매력', 205); hi(r, '매력', 490); }),
   S02: lead('사교평가', 'A'),
   S03: lead('사교평가', 'B', (v, r) => above(r, v, '기품', ['매력'])),
-  S04: lead('사교평가', 'B', (v, r) => above(r, v, '매력', ['기품'])),
+  // 예의범절을 배우다 보면 기품도 상한까지 오르므로 매력보다 낮게 둔다.
+  S04: lead('사교평가', 'B', (v, r) => { above(r, v, '매력', ['기품']); hi(r, '기품', Math.max(100, get(v, '매력') - 30)); }),
   S05: lead('사교평가', 'C', rational),
   S06: lead('사교평가', 'C', (v, r) => above(r, v, '감수성', ['지능'])),
   // 매력은 무용으로 오르는데 예술도 함께 오른다. 예술이 최고 기술이 되지 않게 예의범절을 같이 올린다.
@@ -165,7 +176,8 @@ export function seek(
     const m = moves[i];
     for (let k = 0; k < m.at.length; k++) {
       const q = m.at[k];
-      const n = p ? after(c, p, q, m.by[k]) - p.own[q] : m.by[k];
+      // 교육은 처음 단계에서 적게 배우므로, 고를 때는 적어도 네 단계의 평균만큼은 배운다고 본다.
+      const n = p ? after(c, p, q, m.by[k] > 0 ? Math.max(m.by[k], gainOf(p, m, k)) : gainOf(p, m, k)) - p.own[q] : m.by[k];
       gain[q] = n;
       touched.push(q);
       if (reputationOf[q] >= 0) {
@@ -206,9 +218,12 @@ export function seek(
     range.prefer = undefined;
     range.harp = undefined;
     plans[id](p.v, range, rules);
+    // 감수성이 기본 능력치 가운데 가장 높으면 가출한다. 가까워지면 그다음으로 높은 능력치를 함께 올린다.
+    let next = basics[0];
+    for (const q of basics) if (p.v[q] > p.v[next]) next = q;
+    if (p.v[SENSE] > p.v[next] - ROOM) range.lo[next] = Math.max(range.lo[next], p.v[SENSE] + ROOM);
   };
   const { jester } = config.castle;
-  const SENSE = indexOf.감수성;
   const SOCIAL = indexOf.사교평가;
   /** 어릿광대를 만나면 목표에 얼마나 가까워지는지 */
   const jesterValue = (p: Play) =>
@@ -222,6 +237,7 @@ export function seek(
     for (const [q, n] of list) {
       sum += (outside(q, p.v[q]) - outside(q, p.v[q] + n)) * unit[q];
       // 명장의 붓처럼 한 번에 크게 오르는 것은, 예술 계열로 빠지게 만들면 받지 않는다.
+      if (q === SENSE && n > 0 && c.world.life.restless(p, n)) sum -= 5;
       if (q === ART && n > 0 && p.v[ART] + n > range.hi[ART]) sum -= 50;
     }
     return sum;
@@ -231,7 +247,7 @@ export function seek(
   for (const id of ids) {
     let wins = 0;
     for (let run = 0; run < runs; run++) {
-      const { ending } = play(c, seeded(seed, run), (p) => ({ value: valueOf(id, p), meet: () => {
+      const { ending } = play(c, seeded(seed, run), (p) => ({ value: valueOf(id, p), care: 100 - players.slip, meet: () => {
         if (!canMeet(c, p, JESTER)) return meetForTies(c, p);
         aim(id, p);
         const wanted = range.harp ? p.met[JESTER] < jester.harpAt : p.met[JESTER] < jester.harpAt - 1 && jesterValue(p) > 1e-9;
@@ -243,6 +259,8 @@ export function seek(
           measure(p, i);
           let sum = jobValue(p, i);
           for (const q of touched) sum += (outside(q, p.v[q]) - outside(q, p.v[q] + gain[q])) * unit[q];
+          // 감수성이 가장 높아져 가출할 행동은 피한다.
+          if (gain[SENSE] > 0 && c.world.life.restless(p, gain[SENSE])) sum -= 5;
           if (range.prefer) {
             const [more, less] = range.prefer;
             const ahead = p.counts[byName[more]] - p.counts[byName[less]];
@@ -252,6 +270,19 @@ export function seek(
           return sum;
         };
         const values = moves.map((_, i) => value(i));
+        // 조건이 모자란 근무는 성공할 만큼만 값을 친다. 가장 아쉬운 근무 하나는 그 조건을 갖추는 행동에 값을 더 준다.
+        let [closed, most] = [-1, 1e-9];
+        moves.forEach((m, i) => {
+          if (values[i] <= 0) return;
+          const fit = fitOf(c, p, m);
+          const lost = values[i] * (1 - fit);
+          values[i] *= fit;
+          if (lost > most) [closed, most] = [i, lost];
+        });
+        if (closed >= 0) moves[closed].needs.forEach((q, k) => {
+          const short = moves[closed].least[k] + STRESS_ROOM * rules.needStress - p.v[q];
+          if (short > 0) moves.forEach((m, i) => { if (m.at.includes(q)) { measure(p, i); values[i] += Math.max(0, Math.min(short, gain[q])) * unit[q] * most * PREPARE * fitOf(c, p, m); } });
+        });
         const affordable = (i: number) => p.gold + Math.min(0, costOf(c, p, moves[i])) >= 0;
         let top = -1;
         for (let i = 0; i < moves.length; i++) if (values[i] > 1e-9 && (top < 0 || values[i] > values[top])) top = i;
@@ -265,8 +296,10 @@ export function seek(
         let earn = -1;
         let bestEarn = -Infinity;
         for (let i = 0; i < moves.length; i++) {
-          if (!affordable(i)) continue;
-          const worth = values[i] - (moves[top].gold && moves[i].gold / moves[top].gold) * 0.5;
+          const fit = fitOf(c, p, moves[i]);
+          if (!affordable(i) || !fit) continue;
+          const need = costOf(c, p, moves[top]);
+          const worth = values[i] - (need && costOf(c, p, moves[i]) / need) * 0.5 * (moves[i].gold > 0 ? fit : 1);
           if (worth > bestEarn) [earn, bestEarn] = [i, worth];
         }
         return earn;

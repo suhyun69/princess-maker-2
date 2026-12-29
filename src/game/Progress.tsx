@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'react';
 import { scheduleChoice } from './choices';
 import { noteText } from './events';
-import { gainsText } from './Gained';
-import { SLOTS, type Outcome, type Report } from './state';
+import { gainsText, SLOTS, type Outcome, type Report } from './state';
 
 const SLOT_MS = 1500;
-const stateOf = (o: Outcome) => (o.poor ? '돈이 모자라 쉼' : o.win ? '성공' : '실패');
+const stateOf = (o: Outcome) => (o.poor ? '돈이 모자라 쉼' : o.days !== undefined ? `10일 중 ${o.days}일 성공` : o.win ? '마침' : '실패');
 
 /** 일정의 from번째 칸부터 to번째 칸 앞까지를 차례로 보여 준다. 결과는 저장되어 있으므로 도중에 닫아도 잃지 않는다. */
 export default function Progress({ plan, report, from, to, message, next, onDone }: {
@@ -29,7 +28,7 @@ export default function Progress({ plan, report, from, to, message, next, onDone
           const now = i === at && !done;
           const o = i < at ? report.outcomes[i] : undefined;
           return (
-            <li key={i} className={i < at ? `done ${o && (!o.win || o.poor) ? 'failed' : ''}` : now ? 'now' : ''}>
+            <li key={i} className={i < at ? `done ${o && (!o.win || o.poor || (o.days ?? 10) < 5) ? 'failed' : ''}` : now ? 'now' : ''}>
               <span className="icon" aria-hidden>{c.icon}</span>
               <span className="text"><small>{SLOTS[i]}</small><b>{c.label}</b>{o && <small>{gainsText(o) || '달라진 것 없음'}{o.notes.map((n) => ` ${noteText[n]}`)}</small>}</span>
               <span className="state">{o ? stateOf(o) : now ? '하는 중' : '예정'}</span>
@@ -39,6 +38,7 @@ export default function Progress({ plan, report, from, to, message, next, onDone
         })}
       </ol>
       <p className="hint" role="status">{done ? message : '일정을 진행하고 있습니다.'}</p>
+      {done && to === SLOTS.length && report.close && <p className="hint">달을 마치며: {gainsText(report.close) || '달라진 것 없음'}</p>}
       {done && to === SLOTS.length && report.notes.map((n) => <p key={n}>{noteText[n]}</p>)}
       <div className="actions">
         {done
